@@ -11,6 +11,8 @@ const {
 } = require('./wait-check');
 
 const SCROLLBACK = 300 * 1024;
+// Hvor ofte afsluttede sessioner tjekkes for oprydning (ud over når en session slutter).
+const PRUNE_EVERY_MS = 60 * 1000;
 const PASTE_MAX = 60000;
 // Hvor længe en agent skal være stille efter opstart, før rollens beskrivelse indsættes – og hvor længe der højst ventes.
 const BRIEF_QUIET_MS = 1500;
@@ -95,7 +97,7 @@ function lastLine(buffer, errorsFirst) {
   return lines.length ? short(lines[lines.length - 1]) : '';
 }
 
-function createSessions(config, { waitChecker = createWaitChecker(), onSessionEvent, onStateChange } = {}) {
+function createSessions(config, { waitChecker = createWaitChecker(), onSessionEvent, onStateChange, pruneEveryMs = PRUNE_EVERY_MS } = {}) {
   const sessions = new Map();
 
   const isIdleAgent = (s) => s.exitCode == null && s.kind === 'agent' && Date.now() - s.lastOutputAt >= config.idleSeconds * 1000;
@@ -398,6 +400,7 @@ function createSessions(config, { waitChecker = createWaitChecker(), onSessionEv
       if (s.kind === 'agent' && onSessionEvent) onSessionEvent('exit', view(s));
       checkStateChange(s, 'exit');
       for (const c of s.clients) c.onExit(s.exitCode);
+      pruneEnded();
     });
     // Siger agenten slet ingenting efter start, indsættes beskrivelsen alligevel efter et stykke tid.
     if (s.pendingBrief) {
@@ -464,7 +467,7 @@ function createSessions(config, { waitChecker = createWaitChecker(), onSessionEv
         try { s.screen.resize(cols, rows); } catch { /* lukket imens */ }
         try { s.proc.resize(cols, rows); } catch { /* lukket imens */ }
       },
-      detach() { s.clients.delete(client); },
+      detach() { s.clients.delete(client); pruneEnded(); },
     };
   }
 
@@ -566,6 +569,33 @@ function createSessions(config, { waitChecker = createWaitChecker(), onSessionEv
     return true;
   }
 
+  // Fjerner gamle afsluttede sessioner, så hukommelsen ikke vokser hele dagen. To grænser, den der rammes først gælder:
+  // højst endedSessionsKeep afsluttede (de ældste efter endedAt fjernes først) og højst endedSessionsMaxAgeMinutes gamle. 0 slår en grænse fra.
+  // Kørende og ventende sessioner røres aldrig. En afsluttet session er beskyttet, så længe en terminal er åben på den,
+  // eller hvis den har en worktree, der ikke er ryddet (knappen til det hører til sessionen) – den tages ved et senere gennemløb.
+  // Beskyttede sessioner tæller ikke med i antalsgrænsen og fjernes ikke af den, så en session der lige er sluttet,
+  // aldrig fjernes af antalsgrænsen i samme øjeblik (hvis keep er mindst 1). Fjernelsen går via remove().
+  function pruneEnded(now = Date.now()) {
+    const keep = config.endedSessionsKeep > 0 ? config.endedSessionsKeep : 0;
+    const maxAgeMs = config.endedSessionsMaxAgeMinutes > 0 ? config.endedSessionsMaxAgeMinutes * 60000 : 0;
+    if (!keep && !maxAgeMs) return 0;
+    const protectedNow = (s) => s.clients.size > 0 || (s.worktree && !s.worktree.cleaned);
+    const ended = [...sessions.values()].filter((s) => s.exitCode != null && !protectedNow(s)).sort((a, b) => a.endedAt - b.endedAt);
+    let excess = keep ? ended.length - keep : 0;
+    let removed = 0;
+    for (const s of ended) {
+      const tooOld = maxAgeMs && now - s.endedAt >= maxAgeMs;
+      if (tooOld || excess > 0) {
+        if (remove(s.id)) removed += 1;
+        excess -= 1;
+      }
+    }
+    return removed;
+  }
+
+  const pruneTimer = setInterval(() => pruneEnded(), pruneEveryMs);
+  pruneTimer.unref();
+
   function markWorktreeCleaned(id) {
     const s = get(id);
     if (!s || !s.worktree) return false;
@@ -574,12 +604,12 @@ function createSessions(config, { waitChecker = createWaitChecker(), onSessionEv
     return true;
   }
 
-  function closeAll() { for (const s of sessions.values()) kill(s); }
+  function closeAll() { clearInterval(pruneTimer); for (const s of sessions.values()) kill(s); }
   // Bruges når Control Tower selv lukker: der må ikke ligge processer tilbage bagefter.
-  function forceAll() { for (const s of sessions.values()) { s.killed = true; signal(s, 'SIGKILL'); } }
+  function forceAll() { clearInterval(pruneTimer); for (const s of sessions.values()) { s.killed = true; signal(s, 'SIGKILL'); } }
   const running = () => [...sessions.values()].filter((s) => s.exitCode == null).length;
 
-  return { create, get, attach, paste, approve, remove, markWorktreeCleaned, closeAll, forceAll, running, refreshWaits, list: () => [...sessions.values()].map(view), hostname: os.hostname() };
+  return { create, get, attach, paste, approve, remove, pruneEnded, markWorktreeCleaned, closeAll, forceAll, running, refreshWaits, list: () => [...sessions.values()].map(view), hostname: os.hostname() };
 }
 
 module.exports = { createSessions, lastLine, PASTE_MAX, BRIEF_QUIET_MS };

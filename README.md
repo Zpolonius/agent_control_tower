@@ -50,6 +50,8 @@ Første start opretter `control-tower.config.json` (filen er ikke med i git). En
   ],
   "idleSeconds": 8,
   "maxSessions": 12,
+  "endedSessionsKeep": 20,
+  "endedSessionsMaxAgeMinutes": 120,
   "personalSkillsDirs": [
     "~/.claude/skills",
     "~/.gemini/skills",
@@ -61,6 +63,7 @@ Første start opretter `control-tower.config.json` (filen er ikke med i git). En
 - `agents` er listen over knapper i interfacet. Kun kommandoer på denne liste kan startes som agent. Claude Code (`claude`), Gemini (`agy`), Mistral Vibe (`vibe`) og OpenAI Codex (`codex`) er altid med, også i en ældre fil med sin egen liste. Har du en agent med samme id, bruges din. `"builtinAgents": false` slår de faste fra. Hver agent får et lille farvet mærke (C, G, M, O), så du kan se, hvilken model den kører på.
 - `brainPaths` er de mapper og filer i hvert repo, der vises under "Hjerne" (kun .md, .mdx og .txt). Agenternes arbejdskopier (`.claude/worktrees` og andre mapper med deres egen `.git`) og `docs/reports` (som har sin egen fane) tælles ikke med.
 - `idleSeconds` er hvor længe en agent skal være stille, før status skifter fra "Arbejder" til "Venter på dig".
+- `endedSessionsKeep` (standard 20) og `endedSessionsMaxAgeMinutes` (standard 120) rydder afsluttede sessioner op, så hukommelsen ikke vokser hele dagen. Der beholdes højst 20 afsluttede, og de fjernes senest 120 minutter efter de sluttede – den grænse der rammes først gælder, og de ældste går først. `0` slår en grænse fra. Kørende og ventende sessioner røres aldrig. En afsluttet session bliver stående, mens dens terminal er åben på skærmen, eller hvis den har en worktree, der ikke er ryddet – den fjernes ved et senere gennemløb. Disse tæller ikke med i de 20, så en session, der lige er sluttet, bliver altid stående. Sessioner ligger kun i hukommelsen, så efter en genstart er der ingen gamle; ændrer du grænserne, gælder de også sessioner, der sluttede før (alderen regnes fra, de sluttede).
 
 ## Overblikket
 
