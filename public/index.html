@@ -28,7 +28,13 @@
   <div class="banner" id="banner" role="alert" hidden></div>
   <p class="sr" id="announce" role="status"></p>
   <div class="layout">
-    <nav class="sidebar" aria-label="Repos">
+    <nav class="sidebar" id="sidebar" aria-label="Repos">
+      <div class="sidebarbar">
+        <button class="btn ghost" id="sidetoggle" type="button" aria-expanded="false" aria-controls="sidelist">Vis repos</button>
+        <span class="sidecur" id="sidecur"></span>
+        <span class="sidewait" id="sidewait" hidden></span>
+      </div>
+      <div id="sidelist">
       <div class="filterbar">
         <label class="filter"><span class="sr">Filtrer repos</span>
           <input id="filter" type="search" placeholder="Filtrer repos…" autocomplete="off" spellcheck="false">
@@ -41,6 +47,7 @@
       <button class="navhome" id="tokensnav" type="button">Regnskab</button>
       <ul class="repolist" id="repolist"></ul>
       <p class="hint" id="skipped"></p>
+      </div>
     </nav>
     <main id="main" tabindex="-1"></main>
   </div>

@@ -351,6 +351,9 @@ h2:focus { outline: none; }
 .linkbtn:hover { color: var(--text); }
 .tokagents { display: flex; gap: 4px; flex-wrap: wrap; }
 
+.sidebarbar { display: none; }
+.sidewait[hidden] { display: none; }
+
 @media (max-width: 860px) {
   .desks { grid-template-columns: 1fr; }
   body { height: auto; }
@@ -364,6 +367,21 @@ h2:focus { outline: none; }
   .panel.term { flex: none; min-height: 0; }
   .termhost { flex: none; height: 60vh; min-height: 240px; }
   .brainfiles { max-height: 180px; }
+  /* Terminal eller split åben: sidebaren er én linje (knap + aktuelt repo), så terminalen ligger i første skærmhøjde.
+     Resten af det, der ligger over terminalen, gøres mindre. Ingen animation. */
+  .termview .sidebarbar { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 1; background: var(--panel); margin: -4px 0 4px; }
+  .sidecur { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .termview .sidebar { max-height: none; padding: 8px 12px; }
+  .termview.sideopen .sidebar { max-height: 40vh; }
+  .termview:not(.sideopen) #sidelist { display: none; }
+  .sidewait { flex: none; font-size: 12px; color: var(--amber); border: 1px solid var(--amber); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  .termview .wtbar { display: none; }
+  .termview .topbar { gap: 8px 16px; padding: 8px 16px; }
+  .termview .topbar .summary, .termview .topbar .root { display: none; }
+  .termview main { padding-top: 8px; }
+  .termview .repohead .actions, .termview .repohead .sub { display: none; }
+  .termview .repohead h2 { font-size: 16px; }
+  .termview .sumbox > div { max-height: 18vh; }
 }
 
 /* ---- roller ---- */
