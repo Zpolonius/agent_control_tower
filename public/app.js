@@ -22,6 +22,7 @@
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
     brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
     wtOpen: {}, wtData: {}, wtDraft: {}, wtForcePrompt: {},
+    sideOpen: false,
   };
 
   const fmtInt = (n) => Number(n || 0).toLocaleString('da-DK');
@@ -986,10 +987,30 @@
   }
 
   // ---------- topbar + sidebar ----------
+  // På smalle skærme (CSS, max 860 px) foldes sidebaren sammen til én linje, når en terminal eller split er åben.
+  // Her sættes kun tilstanden; CSS afgør om den har effekt. Knappen genskabes ikke, så fokus bliver på den.
+  function syncSideMode() {
+    const term = !!state.repo && state.view.startsWith('term:');
+    document.body.classList.toggle('termview', term);
+    document.body.classList.toggle('sideopen', term && state.sideOpen);
+    const btn = $('sidetoggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(state.sideOpen));
+      btn.textContent = state.sideOpen ? 'Skjul repos' : 'Vis repos';
+    }
+    if ($('sidecur')) $('sidecur').textContent = state.repo || '';
+    // Topbarens status-chips er skjult i terminalvisning, så "venter på dig" vises her, hvor den stadig kan ses.
+    const wait = state.data ? state.data.sessions.filter((x) => x.status === 'venter').length : 0;
+    const sw = $('sidewait');
+    if (sw) { sw.hidden = !wait; sw.textContent = wait ? `${wait} venter på dig` : ''; }
+  }
+  if ($('sidetoggle')) $('sidetoggle').addEventListener('click', () => { state.sideOpen = !state.sideOpen; syncSideMode(); });
+
   function renderChrome() {
     const d = state.data;
     document.body.classList.toggle('offline', state.offline);
     renderSortBtn();
+    syncSideMode();
     if (!d) {
       $('root').textContent = state.locked ? 'Låst' : state.offline ? 'Ingen forbindelse' : 'Indlæser…';
       $('summary').replaceChildren(); $('repolist').replaceChildren(); $('skipped').textContent = '';
@@ -1050,6 +1071,8 @@
     state.repo = repo;
     state.page = page || 'home';
     state.view = view || 'overview';
+    state.sideOpen = false;
+    const fromSide = !!$('sidebar') && $('sidebar').contains(document.activeElement);
     syncUrl(false);
     $('toast').className = 'toast';
     renderChrome();
@@ -1059,6 +1082,9 @@
       const head = $('main').querySelector('h2');
       if (head) { head.tabIndex = -1; head.focus({ preventScroll: true }); }
       if (window.matchMedia('(max-width: 860px)').matches) $('main').scrollIntoView({ block: 'start' });
+    } else if (fromSide && $('sidetoggle') && window.matchMedia('(max-width: 860px)').matches) {
+      // Listen er foldet sammen, så fokus ville ellers forsvinde. Det lander på knappen, der kan folde den ud igen.
+      $('sidetoggle').focus({ preventScroll: true });
     }
   }
 
@@ -1080,6 +1106,7 @@
 
   function renderMainView() {
     const main = $('main');
+    syncSideMode();
     for (const t of state.terms.values()) t.host.remove();
     if (!state.data) {
       main.replaceChildren(state.locked
@@ -1239,6 +1266,7 @@
   function renderPanelView() {
     const panel = $('panel');
     if (!panel) return;
+    syncSideMode();
     panel.className = 'panel';
     if (state.view === 'overview') panel.replaceChildren(repoOverview());
     else if (state.view === 'brain') brainPanel(panel);
