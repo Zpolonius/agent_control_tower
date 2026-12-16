@@ -51,14 +51,14 @@ function createGithub(deps) {
   async function list(repo, cwd, force) {
     const hit = cache.get(repo);
     if (!force && hit && Date.now() - hit.at < 60000) return hit.data;
-    const r = await runner(cwd, ['pr', 'list', '--limit', '30', '--json', 'number,title,headRefName,reviewDecision,isDraft,updatedAt,url,author']);
+    const r = await runner(cwd, ['pr', 'list', '--limit', '30', '--json', 'number,title,headRefName,reviewDecision,isDraft,updatedAt,url,author,isCrossRepository']);
     const rows = r.ok ? parse(r.out) : null;
     const data = !r.ok ? { available: false, reason: r.reason, prs: [] }
       : !Array.isArray(rows) ? { available: false, reason: 'Uventet svar fra GitHub', prs: [] }
       : { available: true, reason: null, prs: rows.map((p) => ({
         number: Number(p.number), title: str(p.title, 300), branch: str(p.headRefName, 200),
         decision: str(p.reviewDecision, 40), draft: !!p.isDraft, updatedAt: str(p.updatedAt, 40),
-        url: str(p.url, 500), author: login(p.author) })) };
+        url: str(p.url, 500), author: login(p.author), fork: !!p.isCrossRepository })) };
     cache.set(repo, { at: Date.now(), data });
     return data;
   }

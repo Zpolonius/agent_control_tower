@@ -325,6 +325,39 @@ function createApp({ config, token }) {
       }[result]);
     }
 
+    // "Hent review": teksten bygges her ud fra PR-nummeret. Browseren sender kun nummeret og kan ikke bestemme teksten.
+    const rm = route.match(/^\/api\/sessions\/([a-f0-9]{24})\/review$/);
+    if (req.method === 'POST' && rm) {
+      if (!String(req.headers['content-type'] || '').startsWith('application/json')) return fail(res, 415, 'Forventede JSON');
+      let body;
+      try { body = await readJson(req); } catch (err) { return fail(res, err.status || 400, err.message); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(res, 400, 'Forventede et JSON-objekt');
+      if (Object.keys(body).some((k) => k !== 'number')) return fail(res, 400, 'Ukendte felter');
+      if (!Number.isInteger(body.number) || !/^[1-9][0-9]{0,8}$/.test(String(body.number))) return fail(res, 400, 'Ugyldigt PR-nummer');
+      const s = sessions.get(rm[1]);
+      if (!s || s.exitCode != null) return fail(res, 404, 'Agenten kører ikke længere');
+      if (s.kind !== 'agent') return fail(res, 400, 'Tekst kan kun sendes til en agent, ikke en almindelig terminal');
+      const dir = scanner.resolve(s.repo);
+      if (!dir) return fail(res, 404, 'Ukendt repo');
+      const prs = await github.list(s.repo, dir, true);
+      if (!prs.available) return fail(res, 400, prs.reason || 'GitHub er ikke tilgængelig');
+      const pr = prs.prs.find((p) => p.number === body.number);
+      if (!pr) return fail(res, 400, `PR #${body.number} er ikke en åben pull request i dette repo`);
+      // Branchnavnet og titlen er skrevet af PR'ens forfatter og sendes ikke med. URL'en tages kun med, hvis den ser rigtig ud.
+      const prUrl = new RegExp(`^https://github\\.com/[\\w.-]+/[\\w.-]+/pull/${pr.number}$`).test(pr.url) ? pr.url : '';
+      const text = [
+        `Hent review-kommentarerne på pull request #${pr.number}${prUrl ? ` ${prUrl}` : ''} og ret dem.`,
+        `Brug gh: "gh pr view ${pr.number} --comments" til review og samtale, og "gh api repos/{owner}/{repo}/pulls/${pr.number}/comments" til kommentarer på kodelinjer.`,
+        'Ret kommentarerne, kør testene, og skriv kort hvad du har rettet.',
+      ].join(' ');
+      const result = sessions.paste(rm[1], text, false);
+      if (result === 'ok') return send(res, 200, { ok: true });
+      if (result === 'pending') return send(res, 409, { error: 'Der ligger allerede en usendt tekst hos agenten.', pending: true });
+      return fail(res, { gone: 404, 'too-long': 413 }[result] || 400, {
+        gone: 'Agenten kører ikke længere', 'not-agent': 'Tekst kan kun sendes til en agent, ikke en almindelig terminal', empty: 'Der var ingen tekst at sende', 'too-long': 'Teksten er for lang',
+      }[result]);
+    }
+
     const wm = route.match(/^\/api\/sessions\/([a-f0-9]{24})\/worktree\/cleanup$/);
     if (req.method === 'POST' && wm) {
       if (!String(req.headers['content-type'] || '').startsWith('application/json')) return fail(res, 415, 'Forventede JSON');
