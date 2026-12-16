@@ -504,7 +504,7 @@ function baseState() {
   };
 }
 
-test('Ctrl+K og Cmd+K åbner/lukker semantisk Command Palette, fokuserer søgefeltet og gendanner fokus ved Escape/backdrop', async () => {
+test('Alt+K og Cmd+K åbner/lukker semantisk Command Palette, fokuserer søgefeltet og gendanner fokus ved Escape/backdrop', async () => {
   const h = createHarness(baseState());
   try {
     await h.flush();
@@ -512,8 +512,8 @@ test('Ctrl+K og Cmd+K åbner/lukker semantisk Command Palette, fokuserer søgefe
     homeBtn.focus();
     assert.equal(h.doc.activeElement, homeBtn);
 
-    // Ctrl+K åbner dialogen og fokuserer input
-    h.pressKey({ key: 'k', ctrlKey: true });
+    // Alt+K åbner dialogen og fokuserer input
+    h.pressKey({ key: 'k', altKey: true });
     const dialog = h.doc.querySelector('[role="dialog"]');
     assert.ok(dialog, 'Command Palette dialog skal findes i DOM');
     assert.equal(dialog.getAttribute('aria-modal'), 'true');
@@ -538,11 +538,11 @@ test('Ctrl+K og Cmd+K åbner/lukker semantisk Command Palette, fokuserer søgefe
     assert.ok(dialog.hidden || !dialog.isConnected, 'Backdrop-klik skal lukke dialogen');
     assert.equal(h.doc.activeElement, homeBtn, 'Fokus skal gendannes efter backdrop-klik');
 
-    // Ctrl+K når åben lukker den (toggle)
-    h.pressKey({ key: 'k', ctrlKey: true });
+    // Alt+K når åben lukker den (toggle)
+    h.pressKey({ key: 'k', altKey: true });
     assert.equal(dialog.hidden, false);
-    h.pressKey({ key: 'k', ctrlKey: true }, input);
-    assert.ok(dialog.hidden || !dialog.isConnected, 'Ctrl+K igen skal toggle/lukke dialogen');
+    h.pressKey({ key: 'k', altKey: true }, input);
+    assert.ok(dialog.hidden || !dialog.isConnected, 'Alt+K igen skal toggle/lukke dialogen');
   } finally {
     h.cleanup();
   }
@@ -557,7 +557,7 @@ test('Command Palette filtrerer og udfører skift til repo, start af agent, navi
     await h.flush();
 
     const openAndSearch = (q) => {
-      h.pressKey({ key: 'k', ctrlKey: true });
+      h.pressKey({ key: 'k', altKey: true });
       const dialog = h.doc.querySelector('[role="dialog"]');
       const input = dialog.querySelector('input');
       input.value = q;
@@ -676,7 +676,7 @@ test('Alt+N hopper direkte til første ventende agent og viser venlig besked nå
   }
 });
 
-test('xterm Ctrl+K toggler paletten, F6 forlader terminalen, og Gemini Godkend (Ctrl+K) knap virker stadig', async () => {
+test('xterm Alt+K toggler paletten, F6 forlader terminalen, og Gemini Godkend (Ctrl+K) knap virker stadig', async () => {
   const h = createHarness(baseState());
   try {
     await h.flush();
@@ -692,7 +692,7 @@ test('xterm Ctrl+K toggler paletten, F6 forlader terminalen, og Gemini Godkend (
     assert.deepEqual(approveReq.body, { key: 'ctrl-k' });
 
     // Åbn terminalen for sess1111
-    h.pressKey({ key: 'k', ctrlKey: true });
+    h.pressKey({ key: 'k', altKey: true });
     const dialog = h.doc.querySelector('[role="dialog"]');
     assert.ok(dialog && !dialog.hidden);
     h.pressKey({ key: 'Escape' }, dialog.querySelector('input'));
@@ -710,11 +710,78 @@ test('xterm Ctrl+K toggler paletten, F6 forlader terminalen, og Gemini Godkend (
     assert.equal(f6Res, false);
     assert.equal(h.doc.activeElement, activeTab);
 
-    // Ctrl+K inde fra xterm skal åbne Command Palette og returnere false
-    const ctrlKRes = term.customKeyHandler(h.makeEvent('keydown', { key: 'k', ctrlKey: true }));
-    assert.equal(ctrlKRes, false);
+    // Alt+K inde fra xterm skal åbne Command Palette og returnere false
+    const altKRes = term.customKeyHandler(h.makeEvent('keydown', { key: 'k', altKey: true }));
+    assert.equal(altKRes, false);
     assert.equal(dialog.hidden, false);
     assert.equal(h.doc.activeElement, dialog.querySelector('input'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('Ctrl+K når frem til terminalen (Gemini godkender subagenter med den), mens Alt+K og Cmd+K åbner paletten', async () => {
+  const h = createHarness(baseState());
+  try {
+    await h.flush();
+
+    // Ctrl+K uden for terminalen åbner ikke længere paletten
+    h.pressKey({ key: 'k', ctrlKey: true, code: 'KeyK' });
+    assert.equal(h.doc.querySelector('[role="dialog"]') === null, true, 'Ctrl+K må ikke åbne paletten');
+
+    // Alt+K åbner paletten (Windows/Linux)
+    h.pressKey({ key: 'k', altKey: true, code: 'KeyK' });
+    const dialog = h.doc.querySelector('[role="dialog"]');
+    assert.ok(dialog && !dialog.hidden, 'Alt+K skal åbne paletten');
+    const input = dialog.querySelector('input');
+    assert.match(input.getAttribute('placeholder') || '', /Alt\+K/, 'Søgefeltet skal nævne den nye genvej');
+    h.pressKey({ key: 'Escape' }, input);
+    assert.equal(dialog.hidden, true);
+
+    // macOS Option+K giver key='˚' men code='KeyK'
+    h.pressKey({ key: '˚', altKey: true, code: 'KeyK' });
+    assert.equal(dialog.hidden, false, 'Option+K på Mac skal åbne paletten');
+    h.pressKey({ key: 'Escape' }, input);
+
+    // Gå til en terminal
+    h.pressKey({ key: 'n', altKey: true, code: 'KeyN' });
+    await h.flush();
+    const term = h.terminalInstances[0];
+    assert.ok(term && term.customKeyHandler);
+
+    // Ctrl+K inde i xterm skal sendes videre til agenten
+    assert.equal(term.customKeyHandler(h.makeEvent('keydown', { key: 'k', ctrlKey: true, code: 'KeyK' })), true,
+      'Ctrl+K skal sendes til terminalen');
+    assert.equal(term.customKeyHandler(h.makeEvent('keypress', { key: 'k', ctrlKey: true, code: 'KeyK' })), true);
+    assert.equal(dialog.hidden, true, 'Ctrl+K i terminalen må ikke åbne paletten');
+
+    // Alt+K og Cmd+K inde i xterm åbner paletten og sendes ikke videre
+    assert.equal(term.customKeyHandler(h.makeEvent('keydown', { key: 'k', altKey: true, code: 'KeyK' })), false);
+    assert.equal(dialog.hidden, false);
+    h.pressKey({ key: 'Escape' }, input);
+    assert.equal(term.customKeyHandler(h.makeEvent('keydown', { key: 'k', metaKey: true, code: 'KeyK' })), false);
+    assert.equal(dialog.hidden, false);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('AltGr (ctrlKey+altKey+k) åbner hverken paletten uden for eller inde i terminalen', async () => {
+  const h = createHarness(baseState());
+  try {
+    await h.flush();
+
+    // AltGr giver både ctrlKey og altKey (fx æ/ø/@ på danske tastaturer) og må ikke åbne paletten
+    h.pressKey({ key: 'k', ctrlKey: true, altKey: true, code: 'KeyK' });
+    assert.equal(h.doc.querySelector('[role="dialog"]') === null, true, 'AltGr+K må ikke åbne paletten uden for terminalen');
+
+    h.pressKey({ key: 'n', altKey: true, code: 'KeyN' });
+    await h.flush();
+    const term = h.terminalInstances[0];
+    assert.ok(term && term.customKeyHandler);
+    assert.equal(term.customKeyHandler(h.makeEvent('keydown', { key: 'k', ctrlKey: true, altKey: true, code: 'KeyK' })), true,
+      'AltGr+K skal sendes videre til terminalen');
+    assert.equal(h.doc.querySelector('[role="dialog"]') === null, true, 'AltGr+K må ikke åbne paletten inde i terminalen');
   } finally {
     h.cleanup();
   }
@@ -733,14 +800,14 @@ test('macOS Option+N (Dead/˜ via code KeyN), modifier-isolation og Tab-fokustra
 
     // Ctrl+Alt+K, Ctrl+Shift+K og Alt+Shift+N må ikke udløse palette eller hop
     h.pressKey({ key: 'k', ctrlKey: true, altKey: true });
-    assert.equal(h.doc.querySelector('[role="dialog"]'), null);
+    assert.equal(h.doc.querySelector('[role="dialog"]') === null, true);
     h.pressKey({ key: 'k', ctrlKey: true, shiftKey: true });
-    assert.equal(h.doc.querySelector('[role="dialog"]'), null);
+    assert.equal(h.doc.querySelector('[role="dialog"]') === null, true);
     h.pressKey({ key: 'n', altKey: true, shiftKey: true, code: 'KeyN' });
     assert.equal(h.win.location.hash, '');
 
     // Tab-fokustrap i åben palette cykler mellem input og luk-knap
-    h.pressKey({ key: 'k', ctrlKey: true });
+    h.pressKey({ key: 'k', altKey: true });
     const dialog = h.doc.querySelector('[role="dialog"]');
     const input = dialog.querySelector('input');
     const closeBtn = dialog.querySelector('.palette-close');

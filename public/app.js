@@ -2934,10 +2934,14 @@
     go(waiting.repo, `term:${waiting.id}`);
   }
 
+  // Ctrl+K er fri til terminalen (Gemini godkender subagenter med den). Palette: Alt+K (også Option+K på Mac via code) eller Cmd+K.
+  // AltGr giver ctrlKey+altKey og er derfor ikke en palette-genvej.
   function isPaletteShortcut(ev) {
-    if (!ev || ev.isComposing) return false;
-    return (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey
-      && typeof ev.key === 'string' && ev.key.toLowerCase() === 'k';
+    if (!ev || ev.isComposing || ev.shiftKey) return false;
+    const isK = (typeof ev.key === 'string' && ev.key.toLowerCase() === 'k') || ev.code === 'KeyK';
+    if (!isK) return false;
+    if (ev.metaKey) return !ev.ctrlKey && !ev.altKey;
+    return ev.altKey && !ev.ctrlKey;
   }
 
   function isNextWaitingShortcut(ev) {
@@ -3173,7 +3177,7 @@
       'aria-expanded': 'true',
       'aria-controls': 'palette-list',
       'aria-autocomplete': 'list',
-      placeholder: 'Søg efter repo, agent, issue, PR eller side…',
+      placeholder: 'Søg efter repo, agent, issue, PR eller side… (Alt+K / ⌘K)',
       autocomplete: 'off',
       spellcheck: 'false',
     });
@@ -3197,7 +3201,7 @@
       input,
       closeBtn),
     list,
-    h('p', { class: 'palette-hint', text: '↑↓ vælg · Enter udfør · Esc luk · Alt+N næste ventende' }));
+    h('p', { class: 'palette-hint', text: '↑↓ vælg · Enter udfør · Esc luk · Alt+K / ⌘K palette · Alt+N næste ventende' }));
     const backdrop = h('div', { id: 'palette-backdrop', class: 'palette-backdrop', hidden: true }, dialog);
 
     backdrop.addEventListener('click', (ev) => {
