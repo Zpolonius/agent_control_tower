@@ -322,10 +322,14 @@ test('pull requests: læser reviews via gh, og forklarer når gh mangler', async
     state: 'OPEN', isDraft: false, body: 'Fiks input validering', additions: 42, deletions: 5, changedFiles: 2,
     statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci/test', status: 'COMPLETED', conclusion: 'SUCCESS' }],
     commits: [{ oid: '1234567890abcdef1234567890abcdef12345678', messageHeadline: 'feat: add check', messageBody: '', author: { login: 'zac' }, authoredDate: '2026-11-14T08:00:00Z' }],
-    reviews: [{ author: { login: 'rev' }, state: 'CHANGES_REQUESTED', body: 'Ret <script>alert(1)</script> validering', submittedAt: '2026-11-14T09:00:00Z' }, { author: { login: 'rev' }, state: 'COMMENTED', body: '' }],
+    reviews: [{ id: 'PRR_node1', author: { login: 'rev' }, state: 'CHANGES_REQUESTED', body: 'Ret <script>alert(1)</script> validering', submittedAt: '2026-11-14T09:00:00Z' }, { id: 'PRR_node2', author: { login: 'rev' }, state: 'COMMENTED', body: '' }],
     comments: [{ author: { login: 'bot' }, body: 'CI fejlede', createdAt: '2026-11-14T09:30:00Z' }] });
-  const inline = JSON.stringify([{ user: { login: 'rev' }, path: 'src/a.js', line: 12, diff_hunk: '@@ -10,3 +10,4 @@\n+test', body: 'Mangler null-tjek', created_at: '2026-11-14T09:01:00Z' }]);
-  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\ncase "$1 $2" in\n "pr list") echo '${list}';;\n "pr view") echo '${view}';;\n "api "*) echo '${inline}';;\nesac\n`, { mode: 0o755 });
+  const inline = JSON.stringify([{ user: { login: 'rev' }, path: 'src/a.js', line: 12, diff_hunk: '@@ -10,3 +10,4 @@\n+test', body: 'Mangler null-tjek', created_at: '2026-11-14T09:01:00Z', pull_request_review_id: 501 }]);
+  // REST-reviews: id + node_id (GraphQL-id'et fra gh pr view), så kodekommentaren kan knyttes til sin review.
+  const restReviews = JSON.stringify([{ id: 501, node_id: 'PRR_node1', user: { login: 'rev' }, state: 'CHANGES_REQUESTED' }, { id: 502, node_id: 'PRR_node2', user: { login: 'rev' }, state: 'COMMENTED' }]);
+  // Svarene ligger i filer og læses med cat: sh's echo fortolker \n i JSON og ødelægger det.
+  for (const [f, v] of [['list', list], ['view', view], ['inline', inline], ['reviews', restReviews]]) fs.writeFileSync(path.join(bin, `${f}.json`), v);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nd="$(dirname "$0")"\ncase "$1 $2" in\n "pr list") cat "$d/list.json";;\n "pr view") cat "$d/view.json";;\n "api "*/comments) cat "$d/inline.json";;\n "api "*/reviews) cat "$d/reviews.json";;\nesac\n`, { mode: 0o755 });
   if (process.platform === 'win32') {
     const jsPath = path.join(bin, 'gh-mock.js');
     fs.writeFileSync(jsPath, `'use strict';
@@ -333,7 +337,8 @@ test('pull requests: læser reviews via gh, og forklarer når gh mangler', async
       const cmd = args.slice(0, 2).join(' ');
       if (cmd === 'pr list') process.stdout.write(${JSON.stringify(list)});
       else if (cmd === 'pr view') process.stdout.write(${JSON.stringify(view)});
-      else if (args[0] === 'api') process.stdout.write(${JSON.stringify(inline)});
+      else if (args[0] === 'api' && /\\/comments$/.test(args[1])) process.stdout.write(${JSON.stringify(inline)});
+      else if (args[0] === 'api' && /\\/reviews$/.test(args[1])) process.stdout.write(${JSON.stringify(restReviews)});
     `);
     const csPath = path.join(bin, 'gh.cs');
     const exePath = path.join(bin, 'gh.exe');
@@ -377,6 +382,8 @@ test('pull requests: læser reviews via gh, og forklarer når gh mangler', async
     assert.equal(d.commits[0].author, 'zac');
     assert.equal(d.reviews.length, 1, 'tomme kommentar-reviews sorteres fra');
     assert.equal(d.inline[0].path, 'src/a.js');
+    assert.equal(d.inline[0].reviewId, 501);
+    assert.equal(d.reviews[0].id, 501);
     assert.equal(d.inline[0].line, 12);
     assert.equal(d.inline[0].diffHunk, '@@ -10,3 +10,4 @@\n+test');
     assert.equal(d.comments[0].author, 'bot');
