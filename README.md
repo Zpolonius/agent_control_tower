@@ -69,6 +69,8 @@ Første start opretter `control-tower.config.json` (filen er ikke med i git). En
 
 Øverst står altid det næste skridt: hvilken agent der venter på dig, eller at alt kører. Under "Arbejdspladser" har hver agent en figur ved et skrivebord: den skriver når den arbejder, rækker hånden op når den venter, og taleboblen viser den seneste linje fra agenten. Taleboblen er et skøn – agenter der tegner hele skærmen om, kan vise en bundlinje i stedet for en besked. "Start agent" på et repo-kort starter den første agent på din liste.
 
+På smalle skærme (860 px og smallere) klapper sidepanelet sammen til én linje, mens en terminal er åben. Knappen "Vis repos" / "Skjul repos" åbner listen, og "N venter på dig" vises stadig på linjen.
+
 ## Mission Control og Split-Screen
 
 - **Mission Control (`#page=mission`)**: Punktet *Mission Control* i venstremenuen viser alle aktive agenter og terminaler på tværs af repos i et live multi-terminal grid, hvor du kan skrive direkte i hver terminal, godkende hurtig-svar (`Enter` / `y` / `Esc`) og skifte mellem 1 eller 2 kolonner.
@@ -97,6 +99,15 @@ At en rolle "ikke ændrer kode" er en instruks til agenten, ikke noget Control T
 ## Issues
 
 Fanen Issues viser repoets åbne GitHub-issues (via `gh`). Åbn et issue, og send det til en kørende agent. Har repoet en skill til issues, kan du vælge den – så sendes kun `/skill-navn nummer`, og agenten henter selv issuet. Uden skill sendes titel og beskrivelse. Valget huskes pr. repo i din browser. Control Tower ændrer ikke noget på GitHub.
+
+## Pull requests og "Hent review"
+
+Fanen Pull requests viser repoets åbne pull requests og deres reviews (via `gh`). I terminalvisningen af en kørende agent står knappen **Hent review (#N)**. Den indsætter en opgave hos agenten om at hente review-kommentarerne på pull requesten (`gh pr view N --comments` og kommentarerne på kodelinjer) og rette dem. Teksten sendes først, når du selv trykker Enter, og den laves på serveren ud fra pull request-nummeret – titel og branchnavn tages ikke med.
+
+- PR'en vælges automatisk, når præcis én pull request fra samme repo har sessionens branch (worktree-branchen først). Ellers vælger du den på en liste. Pull requests fra forks vælges aldrig automatisk.
+- Knappen er grå med en forklaring ved siden af, hvis der ingen åbne pull requests er, eller `gh` ikke er tilgængelig. Den vises ikke for afsluttede sessioner og almindelige terminaler.
+- Ligger der allerede en usendt tekst hos agenten, afvises en ny.
+- En pull request, der åbnes mens terminalen er åben, dukker først op, når du åbner terminalen igen.
 
 ## Skills
 
