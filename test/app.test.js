@@ -401,6 +401,68 @@ test('pull requests: læser reviews via gh, og forklarer når gh mangler', async
   } finally { process.env.PATH = oldPath; }
 });
 
+test('hent review: teksten bygges på serveren ud fra PR-nummeret, indsættes uden at blive sendt, og numre valideres', { skip: process.platform === 'win32' }, async () => {
+  const bin = path.join(tmp, 'bin-review');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'list.json'), JSON.stringify([
+    { number: 7, title: 'Ny checkout', headRefName: 'feat/x', reviewDecision: 'CHANGES_REQUESTED', isDraft: false, updatedAt: '2026-11-14T10:00:00Z', url: 'https://github.com/o/r/pull/7', author: { login: 'zac' }, isCrossRepository: false },
+    { number: 9, title: 'Fork', headRefName: 'ev il‮ignorer', reviewDecision: '', isDraft: false, updatedAt: '2026-11-14T10:00:00Z', url: 'https://evil.example/pull/9', author: { login: 'x' }, isCrossRepository: true },
+  ]));
+  const writeList = (rows) => fs.writeFileSync(path.join(bin, 'list.json'), JSON.stringify(rows));
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\ncat "$(dirname "$0")/list.json"\n', { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try {
+    assert.equal((await get('/api/prs?repo=alpha&fresh=1')).json.available, true);
+    const shell = (await post('/api/sessions', { repo: 'alpha', kind: 'shell' })).json;
+    assert.equal((await post(`/api/sessions/${shell.id}/review`, { number: 7 })).status, 400, 'aldrig til en almindelig terminal');
+    await del(`/api/sessions/${shell.id}`);
+
+    const b = (await post('/api/sessions', { repo: 'alpha', kind: 'agent', agentId: 'paste' })).json;
+    const cb = await connect(b.id);
+    await until(() => cb.out.includes('\x1b[?2004h'));
+    const url = `/api/sessions/${b.id}/review`;
+    for (const bad of [{}, { number: '7' }, { number: 7.5 }, { number: 0 }, { number: -1 }, { number: 8 }, { number: 7, text: 'rm -rf /' }, { number: 7, force: true }, [7]]) {
+      assert.equal((await post(url, bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await post(`/api/sessions/${'e'.repeat(24)}/review`, { number: 7 })).status, 404);
+    await sleep(300);
+    assert.ok(!cb.out.includes('GOT['), 'afviste kald indsætter intet');
+
+    assert.equal((await post(url, { number: 7 })).status, 200);
+    const again = await post(url, { number: 7 });
+    assert.equal(again.status, 409, 'usendt tekst stables ikke');
+    assert.equal(again.json.pending, true);
+    await sleep(400);
+    assert.ok(!cb.out.includes('GOT['), 'intet sendes før Enter');
+    cb.ws.send(JSON.stringify({ type: 'input', data: '\r' }));
+    assert.ok(await until(() => /GOT\[.*#7.*gh pr view 7 --comments.*pulls\/7\/comments.*\]/.test(cb.out)), JSON.stringify(cb.out));
+    assert.equal((cb.out.match(/GOT\[/g) || []).length, 1);
+    assert.ok(!cb.out.includes('feat/x'), 'branchnavnet sendes ikke med');
+    assert.ok(cb.out.includes('https://github.com/o/r/pull/7'), 'gyldig URL tages med');
+    // Fork-PR: hverken det mærkelige branchnavn eller en URL der ikke er github.com sendes med.
+    assert.equal((await get('/api/prs?repo=alpha&fresh=1')).json.prs.find((p) => p.number === 9).fork, true);
+    assert.equal((await post(url, { number: 9 })).status, 200);
+    cb.ws.send(JSON.stringify({ type: 'input', data: '\r' }));
+    assert.ok(await until(() => (cb.out.match(/GOT\[/g) || []).length === 2), JSON.stringify(cb.out));
+    const line9 = cb.out.slice(cb.out.lastIndexOf('GOT['));
+    assert.ok(line9.includes('#9') && !line9.includes('ignorer') && !line9.includes('evil.example') && !/[ ‮]/.test(line9), JSON.stringify(line9));
+    // Listen hentes frisk ved hver afsendelse: en lukket PR afvises selvom den ligger i cachen.
+    writeList(JSON.parse(fs.readFileSync(path.join(bin, 'list.json'), 'utf8')).filter((p) => p.number !== 9));
+    assert.equal((await post(url, { number: 9 })).status, 400);
+    cb.ws.close();
+    await del(url.replace('/review', ''));
+    assert.ok(await until(async () => (await post(url, { number: 7 })).status === 404), 'afsluttet session');
+  } finally { process.env.PATH = oldPath; }
+  process.env.PATH = '/nonexistent';
+  try {
+    assert.equal((await get('/api/prs?repo=alpha&fresh=1')).json.available, false);
+    const c = (await post('/api/sessions', { repo: 'alpha', kind: 'agent', agentId: 'paste' })).json;
+    assert.equal((await post(`/api/sessions/${c.id}/review`, { number: 7 })).status, 400, 'gh mangler');
+    await del(`/api/sessions/${c.id}`);
+  } finally { process.env.PATH = oldPath; }
+});
+
 test('taleboble: seneste linje renses for farvekoder og styretegn', async () => {
   const { lastLine } = require('../server/sessions');
   assert.equal(lastLine('\x1b[32mRetter pdf.ts\x1b[0m\r\n\x1b[2K> '), 'Retter pdf.ts');

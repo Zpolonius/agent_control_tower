@@ -2419,6 +2419,7 @@
   }
 
   function updateTermButtons(s) {
+    renderReviewBox(s);
     const box = $('termbuttons');
     const wtState = s.worktree ? `${s.worktree.cleaned ? '1' : '0'}:${state.wtForcePrompt[s.id] ? '1' : '0'}` : '';
     if (!box || (box.dataset.running === String(s.exitCode == null) && box.dataset.wtstate === wtState)) return;
@@ -2572,6 +2573,7 @@
         h('span', { id: 'termstatus', class: 'termstatus' }, termStatus(s)),
         h('span', { class: 'hint', id: 'termhint' }),
         splitPicker(s, splitSession),
+        h('span', { id: 'reviewbox', class: 'termbuttons' }),
         h('span', { id: 'askbox', class: 'termbuttons' }),
         h('span', { id: 'termbuttons', class: 'termbuttons' })),
       s.kind === 'agent' ? h('details', { class: 'sumbox', id: 'sumdetails', 'data-status': s.status, open: !splitSession && s.status !== 'arbejder' && s.status !== 'afventer' },
@@ -2592,6 +2594,7 @@
       if (det.open) load();
     }
     updateTermButtons(s);
+    loadReviewPrs(s);
     mountTerm(t, true);
     if (t2) mountTerm(t2, false);
   }
@@ -2708,6 +2711,64 @@
       if (t) t.term.focus();
     } catch (err) {
       toast(err.data && err.data.pending ? 'Der ligger allerede en usendt tekst hos agenten. Send den med Enter, eller slet den (Ctrl+U), og prøv igen.' : err.message, true);
+    }
+  }
+
+  // "Hent review": PR'en findes ud fra sessionens branch. Teksten bygges på serveren; her sendes kun PR-nummeret.
+  const reviewPrs = {};
+  function loadReviewPrs(s) {
+    if (s.kind !== 'agent' || s.exitCode != null) return;
+    api(`/api/prs?repo=${encodeURIComponent(s.repo)}`)
+      .then((d) => { reviewPrs[s.repo] = d; })
+      .catch((err) => { reviewPrs[s.repo] = { available: false, reason: err.message, prs: [] }; })
+      .then(() => { const cur = state.data.sessions.find((x) => x.id === s.id); if (cur && state.view === `term:${s.id}`) renderReviewBox(cur); });
+  }
+
+  function renderReviewBox(s) {
+    const box = $('reviewbox');
+    if (!box) return;
+    const live = s.kind === 'agent' && s.exitCode == null;
+    const data = live ? reviewPrs[s.repo] : null;
+    const repo = state.data.repos.find((r) => r.name === s.repo);
+    const branch = (s.worktree && s.worktree.branch) || (repo && !repo.detached ? repo.branch : null);
+    const prs = data && data.available ? data.prs : [];
+    // Fork-PR'er kan have samme branchnavn (fx main) og bruges aldrig til automatisk valg. Er der ikke præcis ét match, vælges fra listen.
+    const same = branch ? prs.filter((p) => p.branch === branch && !p.fork) : [];
+    const match = same.length === 1 ? same[0] : null;
+    const key = data ? JSON.stringify([s.id, data.available, data.reason, branch, prs.map((p) => p.number)]) : '';
+    const k = live && !data ? `loading:${s.id}` : key;
+    if (box.dataset.rkey === k) return;
+    box.dataset.rkey = k;
+    if (!data) { box.replaceChildren(...(live ? [h('span', { class: 'hint', id: 'reviewloading', text: 'Henter PR\'er…' })] : [])); return; }
+    const send = (n) => sendReview(s.id, n);
+    if (match) {
+      box.replaceChildren(h('button', { type: 'button', class: 'btn small', id: 'reviewbtn', title: `Indsæt en opgave om at hente og rette review-kommentarerne på PR #${match.number}`, onclick: () => send(match.number) }, `Hent review (#${match.number})`));
+    } else if (prs.length) {
+      const sel = h('select', { id: 'reviewsel', 'aria-label': 'Vælg pull request til review', title: 'Ingen PR passer til sessionens branch. Vælg en.' },
+        h('option', { value: '', text: 'Vælg PR…' }), ...prs.map((p) => h('option', { value: String(p.number), text: `#${p.number} ${p.title}`.slice(0, 60) })));
+      const btn = h('button', { type: 'button', class: 'btn small', id: 'reviewbtn', disabled: true, onclick: () => send(Number(sel.value)) }, 'Hent review');
+      sel.addEventListener('change', () => { btn.disabled = !sel.value; });
+      box.replaceChildren(sel, btn);
+    } else {
+      const why = data.available ? 'Ingen åbne pull requests i dette repo.' : (data.reason || 'GitHub er ikke tilgængelig.');
+      box.replaceChildren(h('button', { type: 'button', class: 'btn small', id: 'reviewbtn', disabled: true, title: why }, 'Hent review'),
+        h('span', { class: 'hint', id: 'reviewwhy', text: why }));
+    }
+  }
+
+  async function sendReview(id, number) {
+    // Knappen er slået fra, mens serveren henter en frisk PR-liste, så et dobbeltklik ikke giver beskeden om usendt tekst.
+    const btn = $('reviewbtn');
+    if (btn) btn.setAttribute('disabled', '');
+    try {
+      await api(`/api/sessions/${id}/review`, { method: 'POST', body: { number } });
+      toast(`Review-opgaven for PR #${number} er indsat hos agenten. Tryk Enter for at sende.`);
+      const t = state.terms.get(id);
+      if (t) t.term.focus();
+    } catch (err) {
+      toast(err.data && err.data.pending ? 'Der ligger allerede en usendt tekst hos agenten. Send den med Enter, eller slet den (Ctrl+U), og prøv igen.' : err.message, true);
+    } finally {
+      if (btn) btn.removeAttribute('disabled');
     }
   }
 

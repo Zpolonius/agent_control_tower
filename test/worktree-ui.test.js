@@ -747,3 +747,148 @@ test('UI: en session der slutter mens dens terminal ikke er på skærmen, slippe
     h.cleanup();
   }
 });
+
+// "Hent review": knappen i terminalens værktøjslinje.
+async function reviewHarness({ prs, session = {}, repoBranch = 'main', fetchOverride, second = false, prsGate = null }) {
+  const now = Date.now();
+  const id = '6'.repeat(24);
+  const initialState = {
+    root: '/tmp/projects', idleSeconds: 10, skipped: 0,
+    agents: [{ id: 'claude', name: 'Claude Code' }],
+    repos: [{ name: 'alpha', branch: repoBranch, oid: '1234567', detached: false, changed: 0, untracked: 0, ahead: 0, behind: 0, gitOk: true, brainFiles: 0, lastCommit: null }],
+    sessions: [{ id, repo: 'alpha', kind: 'agent', agentId: 'claude', name: 'Live', startedAt: now - 60000, lastOutputAt: now - 1000, endedAt: null, exitCode: null, status: 'arbejder', worktree: null, ...session }],
+    tokenSummary: { total: null, byRepo: {} },
+  };
+  if (second) initialState.sessions.push({ ...initialState.sessions[0], id: '7'.repeat(24), name: 'Anden' });
+  const h = createHarness(initialState, {
+    fetch: async (url, opts) => {
+      const okJson = (data, status = 200) => ({ ok: status < 400, status, json: async () => data, text: async () => JSON.stringify(data) });
+      if (url.startsWith('/api/prs')) { if (prsGate) await prsGate(url); return okJson(prs); }
+      if (url.endsWith('/review') && opts.method === 'POST') return fetchOverride ? fetchOverride(okJson) : okJson({ ok: true });
+      return null;
+    },
+  });
+  await h.flush();
+  h.doc.querySelector('[data-key="card:alpha"]').click();
+  await h.flush();
+  h.doc.querySelector(`[data-key="tab:term:${id}"]`).click();
+  await h.flush();
+  await h.flush();
+  return { h, id };
+}
+const prList = (...rows) => ({ available: true, reason: null, prs: rows.map(([number, branch, fork]) => ({ number, title: `PR ${number}`, branch, fork: !!fork })) });
+
+test('UI hent review: PR findes ud fra repoets branch, og klik sender kun nummeret', async () => {
+  const { h, id } = await reviewHarness({ prs: prList([7, 'feat/x'], [8, 'main']) });
+  try {
+    const btn = h.doc.querySelector('#reviewbtn');
+    assert.ok(btn, 'knappen vises');
+    assert.equal(btn.textContent, 'Hent review (#8)');
+    btn.click();
+    await h.flush();
+    const req = h.requests.find((r) => r.url === `/api/sessions/${id}/review`);
+    assert.ok(req);
+    assert.deepEqual(req.body, { number: 8 });
+    assert.match(h.doc.querySelector('#toast').textContent, /Enter/);
+  } finally { h.cleanup(); }
+});
+
+test('UI hent review: worktree-branch går forud, og uden match vælges PR i en liste', async () => {
+  const a = await reviewHarness({ prs: prList([7, 'feat/x'], [8, 'main']), session: { worktree: { branch: 'feat/x', baseBranch: 'main', mode: 'new', cleaned: false } } });
+  try { assert.equal(a.h.doc.querySelector('#reviewbtn').textContent, 'Hent review (#7)'); } finally { a.h.cleanup(); }
+
+  const { h, id } = await reviewHarness({ prs: prList([7, 'feat/x'], [9, 'feat/y']), repoBranch: 'main' });
+  try {
+    const sel = h.doc.querySelector('#reviewsel');
+    assert.ok(sel, 'liste vises');
+    const btn = h.doc.querySelector('#reviewbtn');
+    assert.ok(btn.attrs.has('disabled'), 'intet valgt endnu');
+    sel.value = '9';
+    sel.dispatchEvent(h.makeEvent('change', { target: sel }));
+    assert.equal(btn.disabled, false);
+    btn.click();
+    await h.flush();
+    assert.deepEqual(h.requests.find((r) => r.url === `/api/sessions/${id}/review`).body, { number: 9 });
+  } finally { h.cleanup(); }
+});
+
+test('UI hent review: deaktiveret med forklaring uden PR eller uden gh, skjult for afsluttede og almindelige terminaler', async () => {
+  const none = await reviewHarness({ prs: prList() });
+  try {
+    assert.ok(none.h.doc.querySelector('#reviewbtn').attrs.has('disabled'));
+    assert.match(none.h.doc.querySelector('#reviewwhy').textContent, /Ingen åbne/);
+  } finally { none.h.cleanup(); }
+
+  const nogh = await reviewHarness({ prs: { available: false, reason: 'GitHub CLI (gh) er ikke installeret', prs: [] } });
+  try {
+    assert.ok(nogh.h.doc.querySelector('#reviewbtn').attrs.has('disabled'));
+    assert.match(nogh.h.doc.querySelector('#reviewwhy').textContent, /gh/);
+  } finally { nogh.h.cleanup(); }
+
+  const ended = await reviewHarness({ prs: prList([8, 'main']), session: { exitCode: 0, endedAt: Date.now(), status: 'afsluttet' } });
+  try { assert.equal(ended.h.doc.querySelector('#reviewbtn'), null); } finally { ended.h.cleanup(); }
+
+  const shell = await reviewHarness({ prs: prList([8, 'main']), session: { kind: 'shell', agentId: null } });
+  try { assert.equal(shell.h.doc.querySelector('#reviewbtn'), null); } finally { shell.h.cleanup(); }
+});
+
+test('UI hent review: findes der allerede usendt tekst, vises en klar besked', async () => {
+  const { h } = await reviewHarness({
+    prs: prList([8, 'main']),
+    fetchOverride: (okJson) => okJson({ error: 'Der ligger allerede en usendt tekst hos agenten.', pending: true }, 409),
+  });
+  try {
+    h.doc.querySelector('#reviewbtn').click();
+    await h.flush();
+    assert.match(h.doc.querySelector('#toast').textContent, /usendt tekst/);
+  } finally { h.cleanup(); }
+});
+
+test('UI hent review: knappen er slået fra, mens forespørgslen kører', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { h } = await reviewHarness({ prs: prList([8, 'main']), fetchOverride: async (okJson) => { await gate; return okJson({ ok: true }); } });
+  try {
+    const btn = h.doc.querySelector('#reviewbtn');
+    btn.click();
+    await h.flush();
+    assert.ok(btn.attrs.has('disabled'), 'slået fra under kaldet');
+    release();
+    await h.flush();
+    assert.ok(!btn.attrs.has('disabled'), 'slået til igen bagefter');
+  } finally { release(); h.cleanup(); }
+});
+
+test('UI hent review: fork-PR med samme branchnavn vælges ikke automatisk, og flere match giver en liste', async () => {
+  const a = await reviewHarness({ prs: prList([8, 'main', true]), repoBranch: 'main' });
+  try {
+    assert.ok(a.h.doc.querySelector('#reviewsel'), 'kun en fork-PR: vælg fra listen');
+    assert.notEqual(a.h.doc.querySelector('#reviewbtn').textContent, 'Hent review (#8)');
+  } finally { a.h.cleanup(); }
+  const b = await reviewHarness({ prs: prList([8, 'main', true], [9, 'main']), repoBranch: 'main' });
+  try { assert.equal(b.h.doc.querySelector('#reviewbtn').textContent, 'Hent review (#9)'); } finally { b.h.cleanup(); }
+  const c = await reviewHarness({ prs: prList([8, 'main'], [9, 'main']), repoBranch: 'main' });
+  try { assert.ok(c.h.doc.querySelector('#reviewsel'), 'flere match: vælg fra listen'); } finally { c.h.cleanup(); }
+});
+
+test('UI hent review: viser en hint mens PR-listen hentes, og et sent svar rammer ikke en anden sessions værktøjslinje', async () => {
+  // Kun den første hentning (session A's) holdes tilbage, til B vises.
+  let open;
+  let calls = 0;
+  const gate = new Promise((r) => { open = r; });
+  const { h } = await reviewHarness({ prs: prList([8, 'main']), second: true, prsGate: async () => { calls += 1; if (calls === 1) await gate; } });
+  try {
+    assert.ok(h.doc.querySelector('#reviewloading'), 'hint under hentning');
+    assert.equal(h.doc.querySelector('#reviewbtn'), null);
+    h.doc.querySelector(`[data-key="tab:term:${'7'.repeat(24)}"]`).click();
+    await h.flush();
+    await h.flush();
+    await h.flush();
+    open();
+    await h.flush();
+    await h.flush();
+    // Session A's sene svar kommer, mens B vises (B's eget svar kom først).
+    const box = h.doc.querySelector('#reviewbox');
+    assert.equal(box.dataset.rkey && box.dataset.rkey.includes('6'.repeat(24)), false, 'A\'s knap ligger ikke i B\'s værktøjslinje');
+  } finally { h.cleanup(); }
+});
