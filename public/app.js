@@ -1119,7 +1119,8 @@
         h('button', { type: 'button', class: 'btn', 'data-key': 'wt-toggle', 'aria-expanded': String(!!state.wtOpen[state.repo]), onclick: () => toggleWorktreeBar(state.repo) }, '⑂ Worktree…'),
         // Kun den første agent er fremhævet, så der er én tydelig "start"-knap.
         state.data.agents.map((a, i) => h('button', { type: 'button', class: `btn${i === 0 ? ' primary' : ''}`, onclick: () => start('agent', a.id) }, `Start ${a.name}`))) : null);
-    main.replaceChildren(head, repo && state.wtOpen[state.repo] ? worktreeBar(state.repo) : null, h('nav', { id: 'tabs', class: 'tabs', 'aria-label': 'Visninger i repoet' }), h('section', { id: 'panel', class: 'panel' }));
+    // replaceChildren gør null til teksten "null", så worktree-linjen tages kun med når den findes.
+    main.replaceChildren(...[head, repo && state.wtOpen[state.repo] ? worktreeBar(state.repo) : null, h('nav', { id: 'tabs', class: 'tabs', 'aria-label': 'Visninger i repoet' }), h('section', { id: 'panel', class: 'panel' })].filter(Boolean));
     renderTabs();
     renderPanel();
   }
@@ -2353,7 +2354,10 @@
   }
 
   function makeTerm(id) {
-    const host = h('div', { class: 'termhost' });
+    // Terminalen åbnes i en indre boks uden padding og kant: FitAddon måler forælderens border-box,
+    // og ellers tæller rammens padding med som plads, så sidste kolonne havner under kanten.
+    const inner = h('div', { class: 'terminner' });
+    const host = h('div', { class: 'termhost' }, inner);
     const term = new window.Terminal({
       fontFamily: 'ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace',
       fontSize: 13, cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, scrollback: 8000, theme: THEME,
@@ -2362,7 +2366,7 @@
     term.loadAddon(fit);
     // Nøglen gives med som "underprotokol", fordi en browser ikke kan sætte headers på en WebSocket.
     const ws = new WebSocket(`ws://${location.host}/ws?session=${id}`, ['ct', `ct.${token}`]);
-    const t = { host, term, fit, ws, opened: false, closed: false, ended: false, replaying: true, observer: null };
+    const t = { host, inner, term, fit, ws, opened: false, closed: false, ended: false, replaying: true, observer: null };
     const sendMsg = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
     ws.onmessage = (e) => {
       let m;
@@ -2471,7 +2475,7 @@
   }
 
   function mountTerm(t, focus) {
-    if (!t.opened) { t.term.open(t.host); t.opened = true; }
+    if (!t.opened) { t.term.open(t.inner); t.opened = true; }
     requestAnimationFrame(() => {
       try { t.fit.fit(); } catch { /* ikke synlig */ }
       if (focus) t.term.focus();

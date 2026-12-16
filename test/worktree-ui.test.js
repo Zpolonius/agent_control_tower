@@ -12,6 +12,7 @@ function createHarness(initialState, overrides = {}) {
   const listeners = new Map();
   const timers = new Set();
   const requests = [];
+  const openTargets = [];
 
   class FakeText {
     constructor(text) { this.textContent = text; }
@@ -97,8 +98,8 @@ function createHarness(initialState, overrides = {}) {
     removeAttribute(k) { this.attrs.delete(k); }
     append(...nodes) {
       for (const n of nodes) {
-        if (n == null || n === false) continue;
-        if (typeof n === 'string' || typeof n === 'number') {
+        // Som i en rigtig browser: null/undefined/false direkte i append/replaceChildren bliver til teksten "null"/"undefined"/"false".
+        if (typeof n === 'string' || typeof n === 'number' || n == null || typeof n === 'boolean') {
           this.children.push(new FakeText(String(n)));
         } else {
           if (n.parentNode) n.remove();
@@ -284,7 +285,7 @@ function createHarness(initialState, overrides = {}) {
     Terminal: class {
       constructor() { this.cols = 80; this.rows = 24; }
       loadAddon() {}
-      open(host) { const ta = doc.createElement('textarea'); host.append(ta); }
+      open(host) { openTargets.push(host); const ta = doc.createElement('textarea'); host.append(ta); }
       write() {} onData() {} onResize() {} attachCustomKeyEventHandler() {} focus() {} dispose() { if (overrides.onTermDispose) overrides.onTermDispose(); }
     },
     FitAddon: { FitAddon: class { fit() {} } },
@@ -356,7 +357,7 @@ function createHarness(initialState, overrides = {}) {
   vm.runInNewContext(APP_JS, sandbox, { filename: 'public/app.js' });
 
   return {
-    doc, location: locationObj, requests, makeEvent, state: () => currentState,
+    doc, location: locationObj, requests, openTargets, makeEvent, state: () => currentState,
     flush: () => new Promise((r) => globalThis.setTimeout(r, 15)),
     cleanup: () => { for (const id of timers) { globalThis.clearTimeout(id); globalThis.clearInterval(id); } timers.clear(); },
   };
@@ -891,4 +892,59 @@ test('UI hent review: viser en hint mens PR-listen hentes, og et sent svar ramme
     const box = h.doc.querySelector('#reviewbox');
     assert.equal(box.dataset.rkey && box.dataset.rkey.includes('6'.repeat(24)), false, 'A\'s knap ligger ikke i B\'s værktøjslinje');
   } finally { h.cleanup(); }
+});
+
+test('repovisning viser ikke teksten "null" under knapperne (#53)', async () => {
+  const initialState = {
+    root: '/tmp/projects', idleSeconds: 10, skipped: 0,
+    agents: [{ id: 'claude', name: 'Claude Code' }],
+    repos: [{ name: 'alpha', branch: 'main', oid: '1234567', detached: false, changed: 0, untracked: 0, ahead: 0, behind: 0, gitOk: true, brainFiles: 0, lastCommit: null }],
+    sessions: [],
+    tokenSummary: { total: null, byRepo: {} },
+  };
+  const h = createHarness(initialState);
+  try {
+    await h.flush();
+    h.doc.querySelector('[data-key="card:alpha"]').click();
+    await h.flush();
+    const main = h.doc.getElementById('main');
+    const stray = main.children.filter((c) => typeof c.textContent === 'string' && !c.tagName && /^(null|undefined|false)$/.test(c.textContent));
+    assert.equal(stray.length, 0, 'ingen løs tekst direkte i main');
+    assert.doesNotMatch(main.textContent, /null|undefined/);
+    // Åbn og luk worktree-linjen: heller ikke her må der komme tekst.
+    h.doc.querySelector('[data-key="wt-toggle"]').click();
+    await h.flush();
+    assert.doesNotMatch(main.textContent, /null|undefined/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('terminalen åbnes i en indre boks uden padding, så FitAddon måler rigtigt (#53)', async () => {
+  const now = Date.now();
+  const sessId = '3'.repeat(24);
+  const initialState = {
+    root: '/tmp/projects', idleSeconds: 10, skipped: 0,
+    agents: [{ id: 'claude', name: 'Claude Code' }],
+    repos: [{ name: 'alpha', branch: 'main', oid: '1234567', detached: false, changed: 0, untracked: 0, ahead: 0, behind: 0, gitOk: true, brainFiles: 0, lastCommit: null }],
+    sessions: [{ id: sessId, repo: 'alpha', kind: 'agent', agentId: 'claude', name: 'Claude Code', startedAt: now - 5000, lastOutputAt: now - 1000, endedAt: null, exitCode: null, status: 'arbejder' }],
+    tokenSummary: { total: null, byRepo: {} },
+  };
+  const h = createHarness(initialState);
+  try {
+    await h.flush();
+    h.doc.querySelector('[data-key="card:alpha"]').click();
+    await h.flush();
+    h.doc.querySelector(`[data-key="tab:term:${sessId}"]`).click();
+    await h.flush();
+    assert.equal(h.openTargets.length, 1, 'én terminal er åbnet');
+    const target = h.openTargets[0];
+    assert.match(target.className, /\bterminner\b/, 'open() får den indre boks, ikke den polstrede ramme');
+    assert.doesNotMatch(target.className, /termhost/);
+    assert.match(target.parentNode.className, /\btermhost\b/, 'den indre boks ligger i rammen, som flyttes og fjernes som før');
+    assert.match(STYLES_CSS, /^\.terminner \{[^}]*height: 100%/m);
+    assert.doesNotMatch(STYLES_CSS.match(/^\.terminner \{[^}]*\}/m)[0], /padding|border/);
+  } finally {
+    h.cleanup();
+  }
 });
