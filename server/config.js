@@ -17,6 +17,8 @@ const DEFAULTS = {
   ],
   idleSeconds: 8,
   maxSessions: 12,
+  endedSessionsKeep: 20,
+  endedSessionsMaxAgeMinutes: 120,
   personalSkillsDir: '',
   personalSkillsDirs: [],
   tokensFile: '',
@@ -77,6 +79,10 @@ function clean(raw) {
   cfg.port = Number.isInteger(cfg.port) && cfg.port > 0 && cfg.port < 65536 ? cfg.port : DEFAULTS.port;
   cfg.idleSeconds = Number.isFinite(cfg.idleSeconds) && cfg.idleSeconds >= 2 ? cfg.idleSeconds : DEFAULTS.idleSeconds;
   cfg.maxSessions = Number.isInteger(cfg.maxSessions) && cfg.maxSessions > 0 ? Math.min(cfg.maxSessions, 50) : DEFAULTS.maxSessions;
+  // 0 slår grænsen fra.
+  for (const k of ['endedSessionsKeep', 'endedSessionsMaxAgeMinutes']) {
+    if (!Number.isInteger(cfg[k]) || cfg[k] < 0) cfg[k] = DEFAULTS[k];
+  }
   cfg.brainPaths = Array.isArray(cfg.brainPaths)
     ? cfg.brainPaths.filter((p) => typeof p === 'string' && p && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..'))
     : DEFAULTS.brainPaths;

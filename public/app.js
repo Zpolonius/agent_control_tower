@@ -925,11 +925,13 @@
     const sig = JSON.stringify([state.offline, state.locked, state.data && state.data.repos, state.data && state.data.skipped,
       state.data && state.data.sessions.map((x) => [x.id, x.status, x.needsApproval, x.approvalKey, x.waitingFor, x.waitingDetail, x.pendingPaste, x.worktree && x.worktree.branch, x.worktree && x.worktree.cleaned])]);
     loadSummaries();
-    if (sig === state.sig) { updateLiveText(); return; }
+    // Efter evt. gentegning: en session der er sluttet uden for skærmen, slipper sin terminal her.
+    if (sig === state.sig) { updateLiveText(); pruneEndedTerms(); return; }
     state.sig = sig;
     const key = focusKey();
     renderChrome();
     renderLive();
+    pruneEndedTerms();
     refocus(key);
   }
 
@@ -1061,7 +1063,22 @@
   }
 
   // ---------- main ----------
+  // En afsluttet session, der ikke er på skærmen, slipper sin terminal (og dermed websocket), så serveren kan rydde den op.
+  // Kørende sessioner beholder deres terminal. Åbnes den afsluttede igen, laves terminalen på ny og får historikken igen.
+  function pruneEndedTerms() {
+    if (!state.data) return;
+    for (const [id, t] of state.terms) {
+      const s = state.data.sessions.find((x) => x.id === id);
+      if (s && s.exitCode != null && !t.host.isConnected) { disposeTerm(t); state.terms.delete(id); }
+    }
+  }
+
   function renderMain() {
+    renderMainView();
+    pruneEndedTerms();
+  }
+
+  function renderMainView() {
     const main = $('main');
     for (const t of state.terms.values()) t.host.remove();
     if (!state.data) {
@@ -1214,6 +1231,11 @@
   const branchText = (r) => (r.detached ? `intet branch – står på commit ${r.oid || '?'}` : r.branch || 'ingen branch');
 
   function renderPanel() {
+    renderPanelView();
+    pruneEndedTerms();
+  }
+
+  function renderPanelView() {
     const panel = $('panel');
     if (!panel) return;
     panel.className = 'panel';
@@ -2324,7 +2346,7 @@
   };
 
   function disposeTerm(t) {
-    try { t.ws.close(); } catch { /* allerede lukket */ }
+    try { t.ws.onclose = null; t.ws.onmessage = null; t.ws.close(); } catch { /* allerede lukket */ }
     t.observer.disconnect();
     t.term.dispose();
     t.host.remove();

@@ -285,7 +285,7 @@ function createHarness(initialState, overrides = {}) {
       constructor() { this.cols = 80; this.rows = 24; }
       loadAddon() {}
       open(host) { const ta = doc.createElement('textarea'); host.append(ta); }
-      write() {} onData() {} onResize() {} attachCustomKeyEventHandler() {} focus() {} dispose() {}
+      write() {} onData() {} onResize() {} attachCustomKeyEventHandler() {} focus() {} dispose() { if (overrides.onTermDispose) overrides.onTermDispose(); }
     },
     FitAddon: { FitAddon: class { fit() {} } },
   };
@@ -356,7 +356,7 @@ function createHarness(initialState, overrides = {}) {
   vm.runInNewContext(APP_JS, sandbox, { filename: 'public/app.js' });
 
   return {
-    doc, location: locationObj, requests, makeEvent,
+    doc, location: locationObj, requests, makeEvent, state: () => currentState,
     flush: () => new Promise((r) => globalThis.setTimeout(r, 15)),
     cleanup: () => { for (const id of timers) { globalThis.clearTimeout(id); globalThis.clearInterval(id); } timers.clear(); },
   };
@@ -635,6 +635,114 @@ test('QA UI: Mission Control opdaterer worktree-chip med data-wtprefix bevaret v
     await h.flush();
     const chipAfter = h.doc.querySelector(`[data-wtchip="${sessId}"]`);
     assert.match(chipAfter.textContent, /^⑂ feat\/mc-sync \(ryddet\)$/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('UI: forsvinder en afsluttet session fra serverens liste (oprydning), lukkes dens xterm i browseren', async () => {
+  const now = Date.now();
+  const sessId = '3'.repeat(24);
+  const initialState = {
+    root: '/tmp/projects', idleSeconds: 10, skipped: 0,
+    agents: [{ id: 'claude', name: 'Claude Code' }],
+    repos: [{ name: 'alpha', branch: 'main', oid: '1234567', detached: false, changed: 0, untracked: 0, ahead: 0, behind: 0, gitOk: true, brainFiles: 0, lastCommit: null }],
+    sessions: [{
+      id: sessId, repo: 'alpha', kind: 'agent', agentId: 'claude', name: 'Claude Code',
+      startedAt: now - 60000, lastOutputAt: now - 1000, endedAt: now - 500, exitCode: 0, status: 'afsluttet', worktree: null,
+    }],
+    tokenSummary: { total: null, byRepo: {} },
+  };
+  let disposed = 0;
+  const h = createHarness(initialState, { onTermDispose: () => { disposed += 1; } });
+  try {
+    await h.flush();
+    h.doc.querySelector('[data-key="card:alpha"]').click();
+    await h.flush();
+    h.doc.querySelector(`[data-key="tab:term:${sessId}"]`).click();
+    await h.flush();
+    assert.ok(h.doc.querySelector('.termhost'), 'terminalen skal være åbnet');
+    assert.equal(disposed, 0);
+    // Serveren har ryddet sessionen op; næste hentning af tilstanden viser den ikke mere.
+    h.state().sessions = [];
+    h.doc.getElementById('refresh').click();
+    await h.flush();
+    assert.equal(disposed, 1, 'xterm skal være lukket');
+    assert.equal(h.doc.querySelector('.termhost'), null, 'terminalens element skal være fjernet');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('UI: forlader du en afsluttet sessions terminal, lukkes dens xterm og websocket, og den kan åbnes igen; kørende beholdes', async () => {
+  const now = Date.now();
+  const endedId = '4'.repeat(24);
+  const liveId = '5'.repeat(24);
+  const mk = (id, name, exitCode) => ({
+    id, repo: 'alpha', kind: 'agent', agentId: 'claude', name, startedAt: now - 60000, lastOutputAt: now - 1000,
+    endedAt: exitCode == null ? null : now - 500, exitCode, status: exitCode == null ? 'arbejder' : 'afsluttet', worktree: null,
+  });
+  const initialState = {
+    root: '/tmp/projects', idleSeconds: 10, skipped: 0,
+    agents: [{ id: 'claude', name: 'Claude Code' }],
+    repos: [{ name: 'alpha', branch: 'main', oid: '1234567', detached: false, changed: 0, untracked: 0, ahead: 0, behind: 0, gitOk: true, brainFiles: 0, lastCommit: null }],
+    sessions: [mk(endedId, 'Slut', 0), mk(liveId, 'Live', null)],
+    tokenSummary: { total: null, byRepo: {} },
+  };
+  let disposed = 0;
+  const h = createHarness(initialState, { onTermDispose: () => { disposed += 1; } });
+  try {
+    await h.flush();
+    h.doc.querySelector('[data-key="card:alpha"]').click();
+    await h.flush();
+    const open = async (id) => { h.doc.querySelector(`[data-key="tab:term:${id}"]`).click(); await h.flush(); };
+    const toOverview = async () => { h.doc.querySelector('[data-key="tab:overview"]').click(); await h.flush(); };
+    await open(liveId);
+    await toOverview();
+    assert.equal(disposed, 0, 'kørende session beholder sin terminal');
+    await open(endedId);
+    assert.equal(disposed, 0);
+    await toOverview();
+    assert.equal(disposed, 1, 'afsluttet session slipper sin terminal');
+    await open(endedId);
+    assert.ok(h.doc.querySelector('.termhost'), 'kan åbnes igen');
+    assert.equal(disposed, 1);
+    await toOverview();
+    assert.equal(disposed, 2);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('UI: en session der slutter mens dens terminal ikke er på skærmen, slipper terminalen ved næste hentning', async () => {
+  const now = Date.now();
+  const id = '6'.repeat(24);
+  const initialState = {
+    root: '/tmp/projects', idleSeconds: 10, skipped: 0,
+    agents: [{ id: 'claude', name: 'Claude Code' }],
+    repos: [{ name: 'alpha', branch: 'main', oid: '1234567', detached: false, changed: 0, untracked: 0, ahead: 0, behind: 0, gitOk: true, brainFiles: 0, lastCommit: null }],
+    sessions: [{ id, repo: 'alpha', kind: 'agent', agentId: 'claude', name: 'Live', startedAt: now - 60000, lastOutputAt: now - 1000, endedAt: null, exitCode: null, status: 'arbejder', worktree: null }],
+    tokenSummary: { total: null, byRepo: {} },
+  };
+  let disposed = 0;
+  const h = createHarness(initialState, { onTermDispose: () => { disposed += 1; } });
+  try {
+    await h.flush();
+    h.doc.querySelector('[data-key="card:alpha"]').click();
+    await h.flush();
+    h.doc.querySelector(`[data-key="tab:term:${id}"]`).click();
+    await h.flush();
+    h.doc.querySelector('[data-key="tab:overview"]').click();
+    await h.flush();
+    assert.equal(disposed, 0, 'kørende session beholder sin terminal');
+    const sess = h.state().sessions[0];
+    sess.exitCode = 0; sess.status = 'afsluttet'; sess.endedAt = Date.now();
+    h.doc.getElementById('refresh').click();
+    await h.flush();
+    assert.equal(disposed, 1, 'terminalen slippes, når sessionen er sluttet uden for skærmen');
+    h.doc.getElementById('refresh').click();
+    await h.flush();
+    assert.equal(disposed, 1);
   } finally {
     h.cleanup();
   }
