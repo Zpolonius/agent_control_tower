@@ -109,6 +109,8 @@ Fanen Pull requests viser repoets åbne pull requests og deres reviews (via `gh`
 - Ligger der allerede en usendt tekst hos agenten, afvises en ny.
 - En pull request, der åbnes mens terminalen er åben, dukker først op, når du åbner terminalen igen.
 
+Bruger du skillen `/ultimate-pr-review <PR>` (fx fra `~/.claude/skills/ultimate-pr-review`), gennemgår agenten pull requesten mod dens linkede issue og acceptkriterier i en separat worktree, forbereder linjekommentarer og forslag og – efter dit ja (eller med `--post`) – lægger ét samlet review på GitHub og gentjekker rettelserne ved næste kørsel.
+
 ## Skills
 
 Fanen Skills i et repo viser repoets egne skills (`.claude/skills`, `.gemini/skills`, `.agents/skills` samt ældre `.claude/commands` / `.gemini/commands`) og dine personlige (`~/.claude/skills`, `~/.gemini/skills`, `~/.agents/skills`, inkl. dem der er synkroniseret fra claude.ai). Punktet Skills i menuen viser dem alle samlet. Har et repo og din personlige mappe en skill med samme navn, markeres repoets som overskygget.
