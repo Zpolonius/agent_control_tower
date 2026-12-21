@@ -2234,6 +2234,7 @@
       : null;
 
     const textarea = h('textarea', {
+      id: 'prcomposer-text',
       placeholder: 'Skriv dine egne kommentarer, instrukser eller forslag til commit-beskeder her…',
       oninput: updateComposer,
     });
@@ -2294,6 +2295,7 @@
         h('strong', { text: 'Review-composer' }),
         h('div', { class: 'cardactions' }, toggleAllBtn, countText),
       ),
+      h('label', { class: 'sr', for: 'prcomposer-text', text: 'Kommentarer eller instrukser til review' }),
       textarea,
       h('div', { class: 'composerbar' },
         sendBtn,
