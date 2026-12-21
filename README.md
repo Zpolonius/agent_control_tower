@@ -83,12 +83,13 @@ Når en agent venter eller er færdig, viser dens kort og terminalvisning et res
 
 ## Roller og rapporter
 
-Fanen **Roller** i et repo starter en agent i en fast rolle: Fejlfinder, Security, QA-tester, UI/UX-ekspert, Issue/PO, Udvikler, Orkestrator eller Teknisk dokumentation. Du vælger hver gang, hvilken agent rollen skal køre i (Claude Code, Antigravity eller en anden fra din liste), og kan skrive et fokus eller en opgave med. Rollens arbejdsbeskrivelse indsættes hos agenten, så snart den er klar – du læser den og trykker Enter.
+Fanen **Roller** i et repo starter en agent i en fast rolle: Fejlfinder, Security, QA-tester, UI/UX-ekspert, Issue/PO, Udvikler, Reviewer, Orkestrator eller Teknisk dokumentation. Du vælger hver gang, hvilken agent rollen skal køre i (Claude Code, Antigravity eller en anden fra din liste), og kan skrive et fokus eller en opgave med. Rollens arbejdsbeskrivelse indsættes hos agenten, så snart den er klar – du læser den og trykker Enter.
 
 Rollerne er generiske: de finder selv ud af, hvordan repoet bygges og testes. Control Tower gætter teknologien (TypeScript/JavaScript, Kotlin/Android, Flutter/Dart) og giver rollen de tilhørende noter med fra `roles/stacks`.
 
 - **Gennemgangs-rollerne** (Fejlfinder, Security, QA, UI/UX) ændrer ikke din kode. De skriver én rapport i `docs/reports/ÅÅÅÅ-MM-DD-<rolle>.md`.
 - **Rapporter**-fanen viser rapporterne og deler dem op i fund. Hvert fund kan sendes til **Udvikler** (retter, tester, laver en PR og skriver en rapport tilbage) eller til **Issue/PO** (laver issues med acceptkriterie – viser dem først og opretter dem kun efter dit ja).
+- **Reviewer** henter en pull request, reviewer den mod issuets acceptkriterier og lægger – efter dit go – ét review med linjekommentarer og forslag, som kan trykkes ind, direkte på PR'en. Skriv "tjek igen", så tjekker den rettelserne, svarer på og lukker de rettede tråde og godkender, når intet blokerende er tilbage. Den bruger skillen `/ultimate-pr-review` (ligger i `skills/ultimate-pr-review`), som også kan bruges alene i alle projekter. Den pusher og merger aldrig.
 - **Orkestrator** tager flere issues, lægger en plan (rækkefølge, afhængigheder, loop-størrelse) og kører dem ét ad gangen gennem skillen `/dev-review-loop` med udvikler- og tester-subagenter – én PR pr. issue. Statustavlen ligger under Rapporter. Den merger aldrig selv.
 - **Teknisk dokumentation** skriver release notes ud fra merged PR'er, retter forældede docs, flytter gennemførte planer til historik og laver en PR, så hjernen passer med koden.
 - Rollerne ligger som markdown-filer i mappen `roles`. Ret dem som almindelig tekst.

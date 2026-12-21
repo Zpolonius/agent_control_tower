@@ -181,7 +181,7 @@
   }
 
   // Agent-figuren. Ren pynt: selve status står altid også som tekst ved siden af, så den er skjult for skærmlæsere.
-  // Rollens kendetegn: et lille mærke ved figuren (lup, skjold, kolbe, pensel, klippebord, skruenøgle, bog, dirigent).
+  // Rollens kendetegn: et lille mærke ved figuren (lup, skjold, kolbe, pensel, klippebord, skruenøgle, bog, dirigent, øje).
   function roleMark(icon) {
     const P = {
       lup: [sv('circle', { cx: 98, cy: 14, r: 5 }), sv('line', { x1: 101.6, y1: 17.6, x2: 106, y2: 22 })],
@@ -192,6 +192,7 @@
       skruenoegle: [sv('path', { d: 'M95 23l7.8-7.8' }), sv('path', { d: 'M102.4 15.6a4.2 4.2 0 1 0 2.4-6.2l-2 2 .3 2.4 2.4.3 2-2' })],
       bog: [sv('path', { d: 'M94 9.5c2-.8 4-.8 6 .8c2-1.6 4-1.6 6-.8v12c-2-.8-4-.8-6 .8c-2-1.6-4-1.6-6-.8zM100 10.3v12' })],
       dirigent: [sv('path', { d: 'M100 11.5l-4 7M100 11.5l4 7M97.2 20.5h5.6' }), sv('circle', { cx: 100, cy: 10, r: 2.2 }), sv('circle', { cx: 95.2, cy: 20.5, r: 2 }), sv('circle', { cx: 104.8, cy: 20.5, r: 2 })],
+      oeje: [sv('path', { d: 'M93.5 15c2-3.6 4.2-5.4 6.5-5.4s4.5 1.8 6.5 5.4c-2 3.6-4.2 5.4-6.5 5.4s-4.5-1.8-6.5-5.4z' }), sv('circle', { cx: 100, cy: 15, r: 2.2 })],
       robot: [sv('rect', { x: 94.5, y: 10, width: 11, height: 9, rx: 2.5 }), sv('path', { d: 'M100 10V7' })],
     };
     return sv('g', { class: 'rolemark' }, sv('circle', { class: 'rolebg', cx: 100, cy: 15, r: 11.5 }), ...(P[icon] || P.robot));

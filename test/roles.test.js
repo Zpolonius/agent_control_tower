@@ -122,3 +122,15 @@ test('fund-overskrifter i forskellige skrivemåder genkendes', () => {
   assert.deepEqual(f.map((x) => [x.id, x.severity, x.title]), [['F1', 'kritisk', 'A'], ['F12', null, 'B uden alvor']]);
   assert.equal(f[1].body, 'y');
 });
+
+test('den indbyggede reviewer-rolle kan bygges og bruger skillen', () => {
+  const real = createRoles();
+  const r = repo('reviewer');
+  const entry = real.list(r).find((x) => x.id === 'reviewer');
+  assert.deepEqual([entry.name, entry.icon, entry.mode], ['Reviewer', 'oeje', 'report']);
+  const b = real.build(r, 'reviewer', 'reviewer', '#42', new Date('2026-12-21T10:00:00Z'));
+  assert.match(b.text, /\/ultimate-pr-review/);
+  assert.match(b.text, /## Opgave\n\n#42/);
+  assert.match(b.text, /docs\/reports\/2026-12-21-reviewer\.md/);
+  assert.doesNotMatch(b.text, /\{\{\w+\}\}/);
+});
