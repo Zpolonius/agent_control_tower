@@ -915,9 +915,18 @@
     showBanner();
     announce();
     detectChanges();
+    let lostMissionFocus = false;
     if (state.data) {
       const ids = new Set(state.data.sessions.map((s) => s.id));
-      for (const [id, t] of state.terms) if (!ids.has(id)) { disposeTerm(t); state.terms.delete(id); }
+      const inMissionGrid = $('panel') && $('panel').querySelector('[data-missiongrid]');
+      const pendingActive = pendingMissionFocus
+        && (document.activeElement === document.body || document.activeElement === pendingMissionFocus.expected);
+      for (const [id, t] of state.terms) if (!ids.has(id)) {
+        if (inMissionGrid && (t.host.contains(document.activeElement) || (pendingActive && pendingMissionFocus.id === id))) {
+          lostMissionFocus = true;
+        }
+        disposeTerm(t); state.terms.delete(id);
+      }
       // Er mappen væk, men kører der stadig sessioner i den, bliver vi stående, så de kan åbnes og stoppes.
       if (state.repo && !state.data.repos.some((r) => r.name === state.repo) && !sessionsFor(state.repo).length) { state.repo = null; state.view = 'overview'; renderMain(); }
       if (state.view.startsWith('term:') && !ids.has(state.view.slice(5))) { state.view = 'overview'; renderMain(); }
@@ -931,7 +940,7 @@
     state.sig = sig;
     const key = focusKey();
     renderChrome();
-    renderLive();
+    renderLive({ lostMissionFocus });
     pruneEndedTerms();
     refocus(key);
   }
@@ -1079,8 +1088,10 @@
     renderMain();
     // Flyt fokus og visning til indholdet, så det er tydeligt at der skete noget (især på smalle skærme, hvor listen ligger øverst).
     if (!state.view.startsWith('term:')) {
+      const hasGridTerms = ((!state.repo && state.page === 'mission') || state.view === 'grid')
+        && $('panel') && !!$('panel').querySelector('[data-missiongrid]');
       const head = $('main').querySelector('h2');
-      if (head) { head.tabIndex = -1; head.focus({ preventScroll: true }); }
+      if (head && !hasGridTerms) { head.tabIndex = -1; head.focus({ preventScroll: true }); }
       if (window.matchMedia('(max-width: 860px)').matches) $('main').scrollIntoView({ block: 'start' });
     } else if (fromSide && $('sidetoggle') && window.matchMedia('(max-width: 860px)').matches) {
       // Listen er foldet sammen, så fokus ville ellers forsvinde. Det lander på knappen, der kan folde den ud igen.
@@ -1105,6 +1116,7 @@
   }
 
   function renderMainView() {
+    pendingMissionFocus = null;
     const main = $('main');
     syncSideMode();
     for (const t of state.terms.values()) t.host.remove();
@@ -1253,7 +1265,7 @@
   function tabButton(id, label, extra, lead) {
     return h('button', {
       type: 'button', class: 'tab', 'data-key': `tab:${id}`, 'aria-current': state.view === id ? 'page' : null,
-      onclick: () => { state.view = id; syncUrl(false); renderTabs(); renderPanel(); refocus(`tab:${id}`); },
+      onclick: () => { state.view = id; syncUrl(false); renderTabs(); renderPanel(); if (id !== 'grid' && !id.startsWith('term:')) refocus(`tab:${id}`); },
     }, lead || null, label, extra);
   }
   const branchText = (r) => (r.detached ? `intet branch – står på commit ${r.oid || '?'}` : r.branch || 'ingen branch');
@@ -1264,6 +1276,7 @@
   }
 
   function renderPanelView() {
+    pendingMissionFocus = null;
     const panel = $('panel');
     if (!panel) return;
     syncSideMode();
@@ -1280,19 +1293,33 @@
   }
 
   // Opdaterer kun det der ændrer sig løbende (status-mærker), så en åben terminal eller fil ikke bliver forstyrret.
-  function renderLive() {
+  function renderLive(opts) {
     if (!state.data) { renderMain(); return; }
     if (!state.repo && (state.page === 'skills' || state.page === 'tokens')) return;
     if (!state.repo && state.page === 'mission') {
       if (!$('panel')) { renderMain(); return; }
-      updateMissionLive($('panel'), null);
+      updateMissionLive($('panel'), null, opts);
       return;
     }
     if (!$('tabs') && !$('dash')) { renderMain(); return; }
     if (!state.repo) { $('main').replaceChildren(dashboard()); return; }
+    const hadGridFocus = state.view === 'grid' && ((opts && opts.lostMissionFocus)
+      || (pendingMissionFocus && (document.activeElement === document.body || document.activeElement === pendingMissionFocus.expected))
+      || (document.activeElement && (($('panel') && $('panel').contains(document.activeElement))
+        || (document.activeElement.dataset && document.activeElement.dataset.key === 'tab:grid'))));
+    if (state.view === 'grid' && !sessionsFor(state.repo).length) {
+      pendingMissionFocus = null;
+      state.view = 'overview';
+      syncUrl(true);
+    }
     renderTabs();
-    if (state.view === 'overview') $('panel').replaceChildren(repoOverview());
-    else if (state.view === 'grid') updateMissionLive($('panel'), state.repo);
+    if (state.view === 'overview') {
+      $('panel').replaceChildren(repoOverview());
+      if (hadGridFocus) {
+        const curTab = document.querySelector('.tab[aria-current="page"]');
+        if (curTab) curTab.focus();
+      }
+    } else if (state.view === 'grid') updateMissionLive($('panel'), state.repo, opts);
     const live = $('termstatus');
     if (live && state.view.startsWith('term:')) {
       const s = state.data.sessions.find((x) => x.id === state.view.slice(5));
@@ -2375,6 +2402,7 @@
   };
 
   function disposeTerm(t) {
+    t.disposed = true;
     try { t.ws.onclose = null; t.ws.onmessage = null; t.ws.close(); } catch { /* allerede lukket */ }
     t.observer.disconnect();
     t.term.dispose();
@@ -2394,7 +2422,7 @@
     term.loadAddon(fit);
     // Nøglen gives med som "underprotokol", fordi en browser ikke kan sætte headers på en WebSocket.
     const ws = new WebSocket(`ws://${location.host}/ws?session=${id}`, ['ct', `ct.${token}`]);
-    const t = { host, inner, term, fit, ws, opened: false, closed: false, ended: false, replaying: true, observer: null };
+    const t = { host, inner, term, fit, ws, opened: false, closed: false, ended: false, disposed: false, focusReq: 0, replaying: true, observer: null };
     const sendMsg = (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
     ws.onmessage = (e) => {
       let m;
@@ -2420,8 +2448,15 @@
     // Tab bruges af terminalen selv. F6 er vejen ud for tastaturbrugere.
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type === 'keydown' && ev.key === 'F6') {
-        const tab = document.querySelector('.tab[aria-current="page"]');
-        if (tab) tab.focus();
+        const cell = host.closest && host.closest('.termcell');
+        const target = [
+          document.querySelector('.tab[aria-current="page"]'),
+          firstFocusableIn(cell && cell.querySelector('.termcellbar')),
+          document.querySelector('.navhome[aria-current="page"]'),
+          $('missionnav'),
+          $('home'),
+        ].find((el) => isElementVisible(el));
+        if (target) target.focus();
         return false;
       }
       if (handleGlobalShortcut(ev)) return false;
@@ -2440,11 +2475,12 @@
     const b = h('button', { type: 'button', class: `btn small ${cls}` }, label);
     b.addEventListener('click', () => {
       if (!armed) {
-        armed = true; b.textContent = sure;
-        timer = setTimeout(() => { armed = false; b.textContent = label; }, 4000);
+        armed = true; b.textContent = sure; b.dataset.armed = '1';
+        timer = setTimeout(() => { armed = false; b.textContent = label; delete b.dataset.armed; }, 4000);
         return;
       }
       clearTimeout(timer);
+      delete b.dataset.armed;
       action();
     });
     return b;
@@ -2502,11 +2538,19 @@
     return t;
   }
 
+  let pendingMissionFocus = null;
+
   function mountTerm(t, focus) {
     if (!t.opened) { t.term.open(t.inner); t.opened = true; }
+    const expected = focus ? document.activeElement : null;
+    const req = focus ? ++t.focusReq : 0;
     requestAnimationFrame(() => {
       try { t.fit.fit(); } catch { /* ikke synlig */ }
-      if (focus) t.term.focus();
+      if (focus && !t.disposed && t.host.isConnected && t.focusReq === req
+        && (document.activeElement === document.body || document.activeElement === expected)) {
+        t.term.focus();
+      }
+      if (focus && pendingMissionFocus && pendingMissionFocus.term === t && pendingMissionFocus.req === req) pendingMissionFocus = null;
     });
   }
 
@@ -2642,27 +2686,80 @@
     return { list: all, allCount: all.length, activeCount: all.filter((s) => s.exitCode == null).length };
   }
 
-  function cellStopButtons(s) {
-    if (s.exitCode == null) return [confirmButton('Stop', 'Bekræft stop', 'danger', () => removeSession(s.id, false))];
-    return [h('button', { type: 'button', class: 'btn small', onclick: () => removeSession(s.id, true) }, 'Fjern')];
+  function isElementVisible(el) {
+    if (!el || el.hidden || (el.closest && el.closest('[hidden]'))) return false;
+    for (let cur = el; cur && cur.style; cur = cur.parentNode) {
+      if (cur.style.display === 'none' || cur.style.visibility === 'hidden') return false;
+    }
+    if (typeof window.getComputedStyle === 'function') {
+      const cs = window.getComputedStyle(el);
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    }
+    return typeof el.getClientRects !== 'function' || el.getClientRects().length > 0;
   }
 
-  function missionPanel(panel, repoScope) {
+  function firstFocusableIn(root) {
+    if (!root) return null;
+    return [...root.querySelectorAll('button')].find((b) => !b.disabled && !b.hasAttribute('disabled') && isElementVisible(b)) || null;
+  }
+
+  function missionFallbackFocus(panel) {
+    return firstFocusableIn(panel)
+      || [document.querySelector('.tab[aria-current="page"]'), document.querySelector('[data-key="tab:overview"]'),
+        document.querySelector('.navhome[aria-current="page"]'), $('missionnav'), $('home')]
+        .find((el) => isElementVisible(el)) || null;
+  }
+
+  function captureMissionFocus(panel) {
+    const active = document.activeElement;
+    if (!active || !panel.contains(active)) return null;
+    for (const [id, t] of state.terms) {
+      if (t.host.contains(active)) return { type: 'term', id };
+    }
+    const cell = active.closest && active.closest('.termcell');
+    return {
+      type: 'control',
+      key: active.dataset && active.dataset.key ? active.dataset.key : null,
+      cellId: cell && cell.dataset ? cell.dataset.cell : null,
+    };
+  }
+
+  const quickKey = (s) => `${s.exitCode == null ? 1 : 0}:${s.status}:${s.needsApproval ? s.approvalKey || '1' : ''}:${s.pendingPaste ? 1 : 0}`;
+  const missionCountText = (repoScope, count, activeCount, allCount) => (repoScope
+    ? `${plural(count, 'session', 'sessioner')} i ${repoScope} side om side · F6 forlader terminalen`
+    : `Live multi-terminal overblik (${activeCount} aktive af ${allCount} sessioner). Klik direkte i en terminal for at skrive · F6 forlader terminalen`);
+
+  function cellStopButtons(s, prevStop) {
+    if (s.exitCode == null) {
+      const kept = prevStop && prevStop.get(`mstop:${s.id}`);
+      if (kept) return [kept];
+      const b = confirmButton('Stop', 'Bekræft stop', 'danger', () => removeSession(s.id, false));
+      b.dataset.key = `mstop:${s.id}`;
+      return [b];
+    }
+    return [h('button', { type: 'button', class: 'btn small', 'data-key': `mstop:${s.id}`, onclick: () => removeSession(s.id, true) }, 'Fjern')];
+  }
+
+  function missionPanel(panel, repoScope, opts = {}) {
+    const prevStop = new Map();
+    for (const el of panel.querySelectorAll('[data-armed="1"]')) {
+      if (el.dataset && el.dataset.key) prevStop.set(el.dataset.key, el);
+    }
     for (const t of state.terms.values()) t.host.remove();
+    pendingMissionFocus = null;
+    const { focusFirst = true, focusTermId = null, focusKey: wantKey = null } = opts;
     const { list, allCount, activeCount } = missionSessions(repoScope);
     const bar = h('div', { class: 'missionbar' },
       h('p', { class: 'sub', 'data-missioncount': '1',
-        text: repoScope
-          ? `${plural(list.length, 'session', 'sessioner')} i ${repoScope} side om side.`
-          : `Live multi-terminal overblik (${activeCount} aktive af ${allCount} sessioner). Klik direkte i en terminal for at skrive.` }),
+        text: missionCountText(repoScope, list.length, activeCount, allCount) }),
       h('div', { class: 'cardactions' },
         !repoScope && allCount > activeCount ? h('button', {
-          type: 'button', class: 'btn small',
-          onclick: () => { state.missionOnlyActive = !state.missionOnlyActive; missionPanel(panel, repoScope); },
+          type: 'button', class: 'btn small', 'data-key': 'mission:active',
+          onclick: () => { state.missionOnlyActive = !state.missionOnlyActive; missionPanel(panel, repoScope, { focusFirst: false, focusKey: 'mission:active' }); },
         }, state.missionOnlyActive ? `Vis også afsluttede (${allCount - activeCount})` : 'Kun aktive') : null,
         list.length >= 2 ? h('button', {
-          type: 'button', class: 'btn small',
-          onclick: () => { state.missionCols = state.missionCols === 1 ? 2 : 1; missionPanel(panel, repoScope); },
+          type: 'button', class: 'btn small', 'data-key': 'mission:cols',
+          onclick: () => { state.missionCols = state.missionCols === 1 ? 2 : 1; missionPanel(panel, repoScope, { focusFirst: false, focusKey: 'mission:cols' }); },
         }, state.missionCols === 1 ? '◫ 2 kolonner' : '▭ 1 kolonne') : null));
 
     if (!list.length) {
@@ -2684,36 +2781,74 @@
           h('span', { class: 'termcellhead' },
             modelChip(s), h('strong', { text: s.name }),
             worktreeChip(s, false),
-            !repoScope ? h('button', { type: 'button', class: 'linkbtn', onclick: () => go(s.repo, 'overview') }, s.repo) : null,
+            !repoScope ? h('button', { type: 'button', class: 'linkbtn', 'data-key': `mrepo:${s.id}`, onclick: () => go(s.repo, 'overview') }, s.repo) : null,
             h('span', { class: 'termstatus', 'data-cellstatus': s.id }, termStatus(s))),
           h('span', { class: 'termcellactions' },
-            h('span', { 'data-cellquick': s.id, class: 'quickactions', style: 'margin-top:0' }, quickApproveButtons(s, 'mq')),
+            h('span', { 'data-cellquick': s.id, 'data-qkey': quickKey(s), class: 'quickactions', style: 'margin-top:0' }, quickApproveButtons(s, 'mq')),
             h('button', {
-              type: 'button', class: 'btn small',
+              type: 'button', class: 'btn small', 'data-key': `mfull:${s.id}`,
               title: `Åbn ${s.name} i fuld skærm`,
               onclick: () => { state.splitTerm = null; go(s.repo, `term:${s.id}`); },
             }, '⤢ Fuld skærm'),
-            h('span', { 'data-cellstop': s.id, 'data-running': String(s.exitCode == null) }, cellStopButtons(s)))),
+            h('span', { 'data-cellstop': s.id, 'data-running': String(s.exitCode == null) }, cellStopButtons(s, prevStop)))),
         t.host);
     }));
 
     panel.replaceChildren(bar, grid);
-    toMount.forEach((t, i) => mountTerm(t, i === 0));
+    toMount.forEach((t, i) => {
+      const shouldFocus = focusTermId ? list[i].id === focusTermId : (focusFirst && i === 0);
+      if (shouldFocus) pendingMissionFocus = { id: list[i].id, term: t, req: t.focusReq + 1, expected: document.activeElement };
+      mountTerm(t, shouldFocus);
+    });
+    if (wantKey && !refocus(wantKey)) {
+      const fb = missionFallbackFocus(panel);
+      if (fb) fb.focus();
+    }
   }
 
-  function updateMissionLive(panel, repoScope) {
+  function restoreMissionControlFocus(panel, saved, list) {
+    if (!saved || saved.type !== 'control') return;
+    if (saved.key && refocus(saved.key)) return;
+    const sameCell = saved.cellId && panel.querySelector(`[data-cell="${CSS.escape(saved.cellId)}"]`);
+    const target = firstFocusableIn(sameCell && sameCell.querySelector('.termcellbar'))
+      || (sameCell ? null : missionFallbackFocus(panel));
+    if (target) target.focus();
+    else if (saved.cellId && list.some((s) => s.id === saved.cellId) && state.terms.get(saved.cellId)) {
+      mountTerm(state.terms.get(saved.cellId), true);
+    }
+  }
+
+  function updateMissionLive(panel, repoScope, opts = {}) {
     if (!panel) return;
+    const saved = captureMissionFocus(panel);
+    const pendingId = !saved && pendingMissionFocus
+      && (document.activeElement === document.body || document.activeElement === pendingMissionFocus.expected)
+      ? pendingMissionFocus.id : null;
+    if (!saved && !pendingId) pendingMissionFocus = null;
+    const lost = !!opts.lostMissionFocus;
     const grid = panel.querySelector('[data-missiongrid]');
     const { list, allCount, activeCount } = missionSessions(repoScope);
     const nextIds = list.map((s) => s.id).join(',');
     if (!grid || grid.dataset.ids !== nextIds) {
-      missionPanel(panel, repoScope);
+      let focusTermId = null;
+      if (saved && saved.type === 'term' && list.some((s) => s.id === saved.id)) {
+        focusTermId = saved.id;
+      } else if (pendingId && list.some((s) => s.id === pendingId)) {
+        focusTermId = pendingId;
+      } else if ((lost || pendingId || (saved && saved.type === 'term')) && list.length) {
+        // Den fokuserede terminal forsvandt; hold fokus i gitteret på første tilbageværende terminal.
+        focusTermId = list[0].id;
+      }
+      missionPanel(panel, repoScope, { focusFirst: false, focusTermId });
+      restoreMissionControlFocus(panel, saved, list);
+      if ((lost || pendingId || (saved && saved.type === 'term')) && !list.length) {
+        const fb = missionFallbackFocus(panel);
+        if (fb) fb.focus();
+      }
       return;
     }
     const cnt = panel.querySelector('[data-missioncount]');
-    if (cnt && !repoScope) {
-      cnt.textContent = `Live multi-terminal overblik (${activeCount} aktive af ${allCount} sessioner). Klik direkte i en terminal for at skrive.`;
-    }
+    if (cnt) cnt.textContent = missionCountText(repoScope, list.length, activeCount, allCount);
     for (const s of list) {
       const st = STATUS[s.status] || STATUS.afsluttet;
       const cell = grid.querySelector(`[data-cell="${s.id}"]`);
@@ -2722,12 +2857,19 @@
       const statusEl = grid.querySelector(`[data-cellstatus="${s.id}"]`);
       if (statusEl) statusEl.replaceChildren(...termStatus(s));
       const quickEl = grid.querySelector(`[data-cellquick="${s.id}"]`);
-      if (quickEl) quickEl.replaceChildren(...quickApproveButtons(s, 'mq'));
+      const qk = quickKey(s);
+      if (quickEl && quickEl.dataset.qkey !== qk) {
+        quickEl.dataset.qkey = qk;
+        quickEl.replaceChildren(...quickApproveButtons(s, 'mq'));
+      }
       const stopEl = grid.querySelector(`[data-cellstop="${s.id}"]`);
       if (stopEl && stopEl.dataset.running !== String(s.exitCode == null)) {
         stopEl.dataset.running = String(s.exitCode == null);
         stopEl.replaceChildren(...cellStopButtons(s));
       }
+    }
+    if (saved && saved.type === 'control' && (!panel.contains(document.activeElement) || !document.activeElement.isConnected)) {
+      restoreMissionControlFocus(panel, saved, list);
     }
   }
 
