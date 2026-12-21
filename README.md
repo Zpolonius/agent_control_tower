@@ -73,8 +73,8 @@ På smalle skærme (860 px og smallere) klapper sidepanelet sammen til én linje
 
 ## Mission Control og Split-Screen
 
-- **Mission Control (`#page=mission`)**: Punktet *Mission Control* i venstremenuen viser alle aktive agenter og terminaler på tværs af repos i et live multi-terminal grid, hvor du kan skrive direkte i hver terminal, godkende hurtig-svar (`Enter` / `y` / `Esc`) og skifte mellem 1 eller 2 kolonner.
-- **Split-fane i et repo (`◫ Split`)**: Når et repo har 2 eller flere sessioner kørende, vises fanen *◫ Split (N)*, som samler repoets egne terminaler side om side.
+- **Mission Control (`#page=mission`)**: Punktet *Mission Control* i venstremenuen viser alle aktive agenter og terminaler på tværs af repos i et live multi-terminal grid, hvor du kan skrive direkte i hver terminal, godkende hurtig-svar (`Enter` / `y` / `Esc`) og skifte mellem 1 eller 2 kolonner. Tryk `F6` for at forlade en terminal til værktøjslinjen eller venstremenuen; når der ingen aktive sessioner er, vises knappen *Gå til Overblik*.
+- **Split-fane i et repo (`◫ Split`)**: Når et repo har 2 eller flere sessioner kørende, vises fanen *◫ Split (N)*, som samler repoets egne terminaler side om side (også her forlader `F6` terminalen).
 - **Del skærm i en terminal (`◫ Del skærm`)**: Inde i enhver terminalvisning kan du i topbaren vælge en anden session til at åbne side om side (50/50 split), bytte sider (`⇄ Byt side`) eller maksimere den ene (`⤢ Kun denne`).
 
 ## Resumé af agentens arbejde
