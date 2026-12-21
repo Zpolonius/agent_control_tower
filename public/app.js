@@ -405,11 +405,11 @@
     return quick;
   }
 
-  function deskCard(s, withRepo) {
+  function deskCard(s, withRepo, prevArmed) {
     const st = STATUS[s.status] || STATUS.afsluttet;
     const action = { venter: 'Svar agenten', fejlet: 'Se fejlen', kvote: 'Se status', faerdig: 'Se resultatet', afventer: 'Følg med', arbejder: 'Følg med', afsluttet: 'Se resultatet' }[s.status];
     const quick = quickApproveButtons(s, 'q');
-    const wtActions = worktreeCleanupButtons(s, 'wt');
+    const wtActions = worktreeCleanupButtons(s, 'wt', prevArmed);
     return h('li', { class: `deskcard ${st.cls}` },
       robot(s.status, false, s.role && s.role.icon, modelOf(s)),
       h('div', { class: 'deskinfo' },
@@ -1294,7 +1294,7 @@
       return;
     }
     if (!$('tabs') && !$('dash')) { renderMain(); return; }
-    if (!state.repo) { $('main').replaceChildren(dashboard()); return; }
+    if (!state.repo) { $('main').replaceChildren(dashboard(collectArmed($('main')))); return; }
     const hadGridFocus = state.view === 'grid' && ((opts && opts.lostMissionFocus)
       || (pendingMissionFocus && (document.activeElement === document.body || document.activeElement === pendingMissionFocus.expected))
       || (document.activeElement && (($('panel') && $('panel').contains(document.activeElement))
@@ -1306,7 +1306,7 @@
     }
     renderTabs();
     if (state.view === 'overview') {
-      $('panel').replaceChildren(repoOverview());
+      $('panel').replaceChildren(repoOverview(collectArmed($('panel'))));
       if (hadGridFocus) {
         const curTab = document.querySelector('.tab[aria-current="page"]');
         if (curTab) curTab.focus();
@@ -1404,7 +1404,7 @@
         h('li', { text: 'Følg agenten her i overblikket' }))));
   }
 
-  function dashboard() {
+  function dashboard(prevArmed) {
     const d = state.data;
     const wrap = h('div', { id: 'dash' });
     const agents = agentsIn(d.sessions);
@@ -1413,7 +1413,7 @@
     if (state.offline) wrap.append(h('p', { class: 'alert', role: 'alert', text: 'Mistede forbindelsen til Control Tower. Kører programmet stadig i terminalen?' }));
     wrap.append(nextStep(agents));
     if (agents.length) {
-      wrap.append(h('h3', { text: 'Arbejdspladser' }), h('ul', { class: 'desks' }, agents.map((s) => deskCard(s, true))));
+      wrap.append(h('h3', { text: 'Arbejdspladser' }), h('ul', { class: 'desks' }, agents.map((s) => deskCard(s, true, prevArmed))));
     }
     if (shells.length) wrap.append(h('h3', { text: 'Terminaler' }), h('ul', { class: 'slist' }, shells.map((s) => sessionRow(s, true))));
     wrap.append(h('h3', { text: 'Repos' }));
@@ -1454,7 +1454,7 @@
     return `${fmtInt(rt.total)} (${fmtTok(rt.input)} ind${c ? `, ${fmtTok(c)} cache` : ''}, ${fmtTok(rt.output)} ud)${agents.length ? ` · ${agents.join(', ')}` : ''}`;
   }
 
-  function repoOverview() {
+  function repoOverview(prevArmed) {
     const r = state.data.repos.find((x) => x.name === state.repo);
     if (!r) return h('div', {});
     const n = r.changed + r.untracked;
@@ -1463,7 +1463,7 @@
     const agents = agentsIn(all);
     const ss = all.filter((s) => s.kind === 'shell');
     return h('div', {},
-      agents.length ? h('ul', { class: 'desks' }, agents.map((s) => deskCard(s, false))) : null,
+      agents.length ? h('ul', { class: 'desks' }, agents.map((s) => deskCard(s, false, prevArmed))) : null,
       r.gitOk ? null : h('p', { class: 'alert', role: 'alert', text: 'Git-status kunne ikke læses for dette repo.' }),
       h('dl', { class: 'facts' },
         fact('Branch', h('span', { class: 'branch', text: branchText(r) })),
@@ -2461,25 +2461,37 @@
     return t;
   }
 
+  function collectArmed(root) {
+    const map = new Map();
+    if (!root) return map;
+    for (const el of root.querySelectorAll('[data-armed="1"]')) {
+      if (el.dataset && el.dataset.key) map.set(el.dataset.key, el);
+    }
+    return map;
+  }
+
   function confirmButton(label, sure, cls, action, dataKey) {
     let armed = false;
     let timer;
     const b = h('button', { type: 'button', class: `btn small ${cls}`, 'data-key': dataKey || null }, label);
+    const disarm = () => { armed = false; b.textContent = label; b.removeAttribute('data-armed'); };
     b.addEventListener('click', () => {
       if (!armed) {
         armed = true; b.textContent = sure; b.dataset.armed = '1';
-        timer = setTimeout(() => { armed = false; b.textContent = label; delete b.dataset.armed; }, 4000);
+        timer = setTimeout(disarm, 4000);
         return;
       }
       clearTimeout(timer);
-      delete b.dataset.armed;
+      disarm();
       action();
     });
     return b;
   }
 
-  function worktreeCleanupButtons(s, prefix) {
+  function worktreeCleanupButtons(s, prefix, prevArmed) {
     if (s.exitCode == null || !s.worktree || s.worktree.cleaned) return [];
+    const delKey = `${prefix}delete:${s.id}`;
+    const keptDel = prevArmed && prevArmed.get(delKey);
     return [
       h('button', { type: 'button', class: 'btn small primary', 'data-key': `${prefix}merge:${s.id}`,
         onclick: () => cleanupWorktree(s.id, { merge: true, deleteBranch: true }) }, 'Merge & ryd op'),
@@ -2488,8 +2500,8 @@
           onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false, force: true }) }, 'Tving fjernelse')
         : h('button', { type: 'button', class: 'btn small', 'data-key': `${prefix}clean:${s.id}`,
           onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false }) }, 'Fjern worktree (behold branch)'),
-      confirmButton('Slet worktree & branch', 'Bekræft sletning', 'danger',
-        () => cleanupWorktree(s.id, { merge: false, deleteBranch: true, force: true }), `${prefix}delete:${s.id}`),
+      keptDel || confirmButton('Slet worktree & branch', 'Bekræft sletning', 'danger',
+        () => cleanupWorktree(s.id, { merge: false, deleteBranch: true, force: true }), delKey),
     ];
   }
 
@@ -2512,7 +2524,7 @@
     const hadFocus = box.contains(document.activeElement);
     const again = s.kind === 'agent' && state.data.repos.some((r) => r.name === s.repo) && state.data.agents.some((a) => a.id === s.agentId)
       ? h('button', { type: 'button', class: 'btn small', onclick: () => start('agent', s.agentId, s.repo) }, 'Start igen') : null;
-    const wtBtns = worktreeCleanupButtons(s, 'termwt');
+    const wtBtns = worktreeCleanupButtons(s, 'termwt', box ? collectArmed(box) : null);
     box.replaceChildren(...sessionStopButtons(s, [...wtBtns, again]));
     const hint = $('termhint');
     if (hint) hint.textContent = s.kind === 'agent' && s.exitCode == null ? `»Venter på dig« / »Færdig« = ingen aktivitet i ${state.data.idleSeconds} sek. uden aktive opgaver · F6 forlader terminalen` : 'F6 forlader terminalen';

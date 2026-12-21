@@ -390,3 +390,276 @@ test('F11: terminalvisning og agentkort deler samme sæt worktree-knapper og bek
     h.cleanup();
   }
 });
+
+test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdatering i Overblik og repo-overblik', async () => {
+  const now = Date.now();
+  const makeState = () => {
+    const st = baseState();
+    st.sessions = [
+      {
+        id: 'sessA',
+        name: 'Claude Code',
+        kind: 'agent',
+        agentId: 'claude',
+        repo: 'alpha',
+        status: 'afsluttet',
+        startedAt: now - 20000,
+        lastOutputAt: now - 10000,
+        endedAt: now - 9000,
+        exitCode: 0,
+        worktree: { branch: 'feat/a', baseBranch: 'main', mode: 'new', cleaned: false },
+      },
+      {
+        id: 'sessB',
+        name: 'Gemini',
+        kind: 'agent',
+        agentId: 'gemini',
+        repo: 'beta',
+        status: 'arbejder',
+        startedAt: now - 5000,
+        lastOutputAt: now - 500,
+        exitCode: null,
+      },
+    ];
+    return st;
+  };
+
+  // 1. Dashboard (Overblik)
+  {
+    const st = makeState();
+    let nextState = structuredClone(st);
+    const h = createHarness(st, {
+      fetch: async (url, opts) => {
+        if (url.startsWith('/api/state')) {
+          return { ok: true, status: 200, json: async () => structuredClone(nextState), text: async () => JSON.stringify(nextState) };
+        }
+        if (url === '/api/sessions/sessA/worktree/cleanup' && opts.method === 'POST') {
+          nextState.sessions[0].worktree.cleaned = true;
+          return { ok: true, status: 200, json: async () => ({ ok: true, merged: false, targetBranch: null, branchDeleted: true, branch: 'feat/a' }), text: async () => '{}' };
+        }
+        if (url.includes('/summary')) {
+          return { ok: true, status: 200, json: async () => ({ available: false }), text: async () => '{"available":false}' };
+        }
+        return null;
+      },
+    });
+    try {
+      await h.flush();
+      const delBtn = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      assert.ok(delBtn);
+      delBtn.focus();
+      delBtn.click();
+      assert.equal(delBtn.textContent, 'Bekræft sletning');
+      assert.equal(delBtn.getAttribute('data-armed'), '1');
+      assert.equal(h.doc.activeElement, delBtn);
+
+      // Agent B ændrer status -> renderLive() genopbygger #main med dashboard()
+      nextState.sessions[1].status = 'venter';
+      h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+      await h.flush();
+
+      const delAfter = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      assert.ok(delAfter, 'Slet-knap skal stadig findes efter genopbygning');
+      assert.equal(delAfter.textContent, 'Bekræft sletning');
+      assert.equal(delAfter.getAttribute('data-armed'), '1');
+      assert.equal(h.doc.activeElement, delAfter, 'Fokus skal forblive på den armerede knap');
+
+      delAfter.click();
+      assert.equal(delAfter.getAttribute('data-armed'), null, 'Andet klik skal straks fjerne data-armed');
+      await h.flush();
+      const req = h.requests.find((r) => r.url === '/api/sessions/sessA/worktree/cleanup' && r.method === 'POST');
+      assert.ok(req, 'Andet klik skal sende POST /api/sessions/sessA/worktree/cleanup');
+      assert.deepEqual(req.body, { merge: false, deleteBranch: true, force: true });
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 2. Repo-overblik (repoOverview)
+  {
+    const st = makeState();
+    let nextState = structuredClone(st);
+    const h = createHarness(st, {
+      fetch: async (url, opts) => {
+        if (url.startsWith('/api/state')) {
+          return { ok: true, status: 200, json: async () => structuredClone(nextState), text: async () => JSON.stringify(nextState) };
+        }
+        if (url === '/api/sessions/sessA/worktree/cleanup' && opts.method === 'POST') {
+          nextState.sessions[0].worktree.cleaned = true;
+          return { ok: true, status: 200, json: async () => ({ ok: true, merged: false, targetBranch: null, branchDeleted: true, branch: 'feat/a' }), text: async () => '{}' };
+        }
+        if (url.includes('/summary')) {
+          return { ok: true, status: 200, json: async () => ({ available: false }), text: async () => '{"available":false}' };
+        }
+        return null;
+      },
+    });
+    try {
+      await h.flush();
+      h.doc.querySelector('[data-key="card:alpha"]').click();
+      await h.flush();
+
+      const delBtn = h.doc.getElementById('panel').querySelector('[data-key="wtdelete:sessA"]');
+      assert.ok(delBtn);
+      delBtn.focus();
+      delBtn.click();
+      assert.equal(delBtn.textContent, 'Bekræft sletning');
+      assert.equal(delBtn.getAttribute('data-armed'), '1');
+      assert.equal(h.doc.activeElement, delBtn);
+
+      // Agent B i andet repo ændrer status -> renderLive() genopbygger #panel med repoOverview()
+      nextState.sessions[1].status = 'venter';
+      h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+      await h.flush();
+
+      const delAfter = h.doc.getElementById('panel').querySelector('[data-key="wtdelete:sessA"]');
+      assert.ok(delAfter, 'Slet-knap i repo-overblik skal stadig findes efter genopbygning');
+      assert.equal(delAfter.textContent, 'Bekræft sletning');
+      assert.equal(delAfter.getAttribute('data-armed'), '1');
+      assert.equal(h.doc.activeElement, delAfter, 'Fokus skal forblive på den armerede knap i repo-overblik');
+
+      delAfter.click();
+      assert.equal(delAfter.getAttribute('data-armed'), null, 'Andet klik skal straks fjerne data-armed');
+      await h.flush();
+      const req = h.requests.find((r) => r.url === '/api/sessions/sessA/worktree/cleanup' && r.method === 'POST');
+      assert.ok(req, 'Andet klik i repo-overblik skal sende POST /api/sessions/sessA/worktree/cleanup');
+      assert.deepEqual(req.body, { merge: false, deleteBranch: true, force: true });
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test('F11: armeret slet-knap ryddes rent ved 4s udløb, efter 2. klik, og hvis worktree allerede er ryddet', async () => {
+  const now = Date.now();
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const pending4s = [];
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    const id = realSetTimeout(fn, ms, ...args);
+    if (ms === 4000) pending4s.push({ id, fn, cleared: false });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    for (const t of pending4s) if (t.id === id) t.cleared = true;
+    return realClearTimeout(id);
+  };
+
+  try {
+    const st = baseState();
+    st.sessions = [
+      {
+        id: 'sessA',
+        name: 'Claude Code',
+        kind: 'agent',
+        agentId: 'claude',
+        repo: 'alpha',
+        status: 'afsluttet',
+        startedAt: now - 20000,
+        lastOutputAt: now - 10000,
+        endedAt: now - 9000,
+        exitCode: 0,
+        worktree: { branch: 'feat/a', baseBranch: 'main', mode: 'new', cleaned: false },
+      },
+      {
+        id: 'sessB',
+        name: 'Gemini',
+        kind: 'agent',
+        agentId: 'gemini',
+        repo: 'beta',
+        status: 'arbejder',
+        startedAt: now - 5000,
+        lastOutputAt: now - 500,
+        exitCode: null,
+      },
+    ];
+    let nextState = structuredClone(st);
+    let rejectCleanup = true;
+    const h = createHarness(st, {
+      fetch: async (url, opts) => {
+        if (url.startsWith('/api/state')) {
+          return { ok: true, status: 200, json: async () => structuredClone(nextState), text: async () => JSON.stringify(nextState) };
+        }
+        if (url === '/api/sessions/sessA/worktree/cleanup' && opts.method === 'POST') {
+          if (rejectCleanup) {
+            return { ok: false, status: 500, text: async () => JSON.stringify({ error: 'Fejl' }) };
+          }
+          nextState.sessions[0].worktree.cleaned = true;
+          return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '{"ok":true}' };
+        }
+        if (url.includes('/summary')) {
+          return { ok: true, status: 200, json: async () => ({ available: false }), text: async () => '{"available":false}' };
+        }
+        return null;
+      },
+    });
+    try {
+      await h.flush();
+
+      // (a1) 4s timer udløber -> data-armed fjernes og genopbygning beholder ikke gammel armeret knap
+      const del1 = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      del1.click();
+      assert.equal(del1.getAttribute('data-armed'), '1');
+      const timerEntry = pending4s.find((t) => !t.cleared);
+      assert.ok(timerEntry, '4s timer skal være registreret');
+      realClearTimeout(timerEntry.id);
+      timerEntry.fn();
+
+      assert.equal(del1.textContent, 'Slet worktree & branch');
+      assert.equal(del1.getAttribute('data-armed'), null, 'Timeout skal fjerne data-armed');
+      assert.equal(del1.dataset.armed, undefined);
+
+      nextState.sessions[1].status = 'venter';
+      h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+      await h.flush();
+      const delAfterTimeout = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      assert.equal(delAfterTimeout.textContent, 'Slet worktree & branch');
+      assert.equal(delAfterTimeout.getAttribute('data-armed'), null);
+
+      // (a2) 2. klik nulstiller tekst, armed-state og data-armed straks (selv ved HTTP 500 uden rebuild)
+      const cleanupCount = () => h.requests.filter((r) => r.url === '/api/sessions/sessA/worktree/cleanup' && r.method === 'POST').length;
+      delAfterTimeout.click();
+      assert.equal(delAfterTimeout.getAttribute('data-armed'), '1');
+      delAfterTimeout.click();
+      assert.equal(delAfterTimeout.textContent, 'Slet worktree & branch', '2. klik skal straks nulstille knaptekst');
+      assert.equal(delAfterTimeout.getAttribute('data-armed'), null, '2. klik skal straks fjerne data-armed');
+      await h.flush();
+      assert.equal(delAfterTimeout.textContent, 'Slet worktree & branch', 'Efter fejlet 2. klik skal knaptekst være nulstillet uden rebuild');
+      assert.equal(delAfterTimeout.getAttribute('data-armed'), null);
+      assert.equal(cleanupCount(), 1);
+
+      // 3. klik skal re-armere i stedet for straks at sende endnu en POST
+      delAfterTimeout.click();
+      assert.equal(delAfterTimeout.textContent, 'Bekræft sletning');
+      assert.equal(delAfterTimeout.getAttribute('data-armed'), '1');
+      assert.equal(cleanupCount(), 1, '3. klik skal kun re-armere og ikke sende POST');
+
+      // 4. klik bekræfter igen og efterlader knappen uarmeret ved efterfølgende genopbygning
+      delAfterTimeout.click();
+      assert.equal(delAfterTimeout.textContent, 'Slet worktree & branch');
+      assert.equal(delAfterTimeout.getAttribute('data-armed'), null);
+      await h.flush();
+      assert.equal(cleanupCount(), 2);
+
+      nextState.sessions[1].status = 'arbejder';
+      h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+      await h.flush();
+      const delAfterFailRebuild = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      assert.equal(delAfterFailRebuild.textContent, 'Slet worktree & branch');
+      assert.equal(delAfterFailRebuild.getAttribute('data-armed'), null);
+
+      // (b) Hvis worktree allerede er ryddet (worktree.cleaned = true), bæres armeret knap IKKE over
+      delAfterFailRebuild.click();
+      assert.equal(delAfterFailRebuild.getAttribute('data-armed'), '1');
+      nextState.sessions[0].worktree.cleaned = true;
+      h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+      await h.flush();
+      assert.equal(h.doc.querySelector('[data-key="wtdelete:sessA"]'), null, 'Ryddet worktree må ikke bære armeret knap over');
+    } finally {
+      h.cleanup();
+    }
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+  }
+});
