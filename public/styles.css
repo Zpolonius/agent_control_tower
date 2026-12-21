@@ -202,12 +202,6 @@ input[type="checkbox"] { accent-color: var(--bring); width: 16px; height: 16px; 
 .banner[hidden] { display: none; }
 .tabs { scrollbar-width: thin; }
 h2:focus { outline: none; }
-/* Fingre har brug for større trykflader end en mus. */
-@media (pointer: coarse) {
-  .btn, .btn.small, .sortbtn, .tab, .navhome, .repo { min-height: 44px; }
-  .skillform .radio { min-height: 44px; }
-  .panelbar { gap: 14px; }
-}
 
 /* ---- resumé ---- */
 .desksum { margin-top: 6px; font-size: 12.5px; color: var(--muted); } .desksum:empty { display: none; }
@@ -481,3 +475,23 @@ h2:focus { outline: none; }
 .rolepickers { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .wtcheck { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); cursor: pointer; }
 #rolewtbranch { background: var(--bg); border: 1px solid var(--ctl); border-radius: 6px; padding: 5px 8px; font-size: 13px; color: var(--text); min-width: 200px; }
+
+/* Fingre har brug for større trykflader end en mus. */
+@media (pointer: coarse) {
+  .btn, .btn.small, .sortbtn, .tab, .navhome, .repo,
+  .summarybtn, .sumtoggle, .linkbtn, .brainfiles button,
+  .palette-item, .prrow, .skillrow, .sumbox > summary,
+  .skillform .radio, .reviewhead label, .commitrow, .wtcheck,
+  select, .picker select, .splitpicker select, .sendbox select, .rolepick select, .wtbar select {
+    min-height: 44px;
+  }
+  .btn, .btn.small, .sortbtn, .summarybtn, .tab, .linkbtn, select { min-width: 44px; }
+  .summary { align-items: center; }
+  .summarybtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+  .linkbtn { display: inline-flex; align-items: center; }
+  .sumtoggle { align-items: center; }
+  .brainfiles button { align-content: center; }
+  .commitrow { align-items: center; }
+  .sumbox > summary { padding-top: 11px; padding-bottom: 11px; }
+  .panelbar { gap: 14px; }
+}
