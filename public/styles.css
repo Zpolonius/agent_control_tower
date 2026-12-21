@@ -186,7 +186,7 @@ h3.plain { font: 600 17px var(--sans); text-transform: none; letter-spacing: 0; 
 .composer { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--bring); border-radius: var(--r); display: grid; gap: 10px; }
 .composerbar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .composer textarea { width: 100%; min-height: 80px; background: var(--bg); border: 1px solid var(--ctl); border-radius: 6px; padding: 8px 10px; font: inherit; color: inherit; resize: vertical; box-sizing: border-box; }
-.composer textarea:focus { border-color: var(--bring); outline: none; }
+.composer textarea:focus { border-color: var(--bring); }
 .composecount { font: 12px var(--mono); color: var(--muted); }
 input[type="checkbox"] { accent-color: var(--bring); width: 16px; height: 16px; cursor: pointer; }
 
