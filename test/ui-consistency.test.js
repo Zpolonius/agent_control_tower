@@ -155,6 +155,7 @@ test('F11: stop-bekræftelse og fjern-knap har ens tekst i terminalvisning og Mi
     await h.flush();
     const termStop = h.doc.getElementById('termbuttons').querySelector('button');
     assert.equal(termStop.textContent, 'Stop');
+    assert.equal(termStop.dataset.key, 'stop:run01');
     termStop.click();
     assert.equal(termStop.textContent, 'Bekræft stop');
 
@@ -166,6 +167,7 @@ test('F11: stop-bekræftelse og fjern-knap har ens tekst i terminalvisning og Mi
     const termEndBtns = h.doc.getElementById('termbuttons').querySelectorAll('button').map((b) => b.textContent);
     assert.ok(termEndBtns.includes('Fjern'), `Forventede "Fjern" i terminalen, fik: ${termEndBtns.join(', ')}`);
     assert.ok(!termEndBtns.includes('Fjern fra listen'));
+    assert.equal(h.doc.getElementById('termbuttons').querySelector('[data-key="remove:end01"]').textContent, 'Fjern');
 
     // 2. Mission Control: kørende session -> "Stop" -> "Bekræft stop", og afsluttet -> "Fjern"
     h.doc.getElementById('missionnav').click();
@@ -177,11 +179,20 @@ test('F11: stop-bekræftelse og fjern-knap har ens tekst i terminalvisning og Mi
 
     const mcStop = h.doc.querySelector('[data-cellstop="run01"]').querySelector('button');
     assert.equal(mcStop.textContent, 'Stop');
+    assert.equal(mcStop.dataset.key, 'mstop:run01');
     mcStop.click();
     assert.equal(mcStop.textContent, 'Bekræft stop');
+    assert.equal(mcStop.dataset.armed, '1');
+
+    // Gitter-genopbygning bevarer armeret Bekræft stop med data-key="mstop:run01"
+    h.doc.querySelector('[data-key="mission:cols"]').click();
+    const mcStopAfterRebuild = h.doc.querySelector('[data-key="mstop:run01"]');
+    assert.equal(mcStopAfterRebuild.textContent, 'Bekræft stop');
+    assert.equal(mcStopAfterRebuild.dataset.armed, '1');
 
     const mcRemove = h.doc.querySelector('[data-cellstop="end01"]').querySelector('button');
     assert.equal(mcRemove.textContent, 'Fjern');
+    assert.equal(mcRemove.dataset.key, 'mstop:end01');
     mcRemove.click();
     await h.flush();
     assert.ok(h.requests.some((r) => r.url === '/api/sessions/end01' && r.method === 'DELETE'));

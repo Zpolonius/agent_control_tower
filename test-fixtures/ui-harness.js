@@ -296,14 +296,15 @@ function createHarness(initialState, overrides = {}) {
   doc.documentElement.append(doc.body);
   doc.activeElement = doc.body;
 
-  for (const [tag, id] of [
+  for (const [tag, id, cls] of [
     ['p', 'root'], ['ul', 'summary'], ['button', 'notifybtn'], ['button', 'soundbtn'], ['button', 'refresh'],
     ['div', 'banner'], ['p', 'announce'], ['input', 'filter'], ['button', 'reposort'],
-    ['button', 'home'], ['button', 'missionnav'], ['button', 'skillsnav'], ['button', 'tokensnav'],
+    ['button', 'home', 'navhome'], ['button', 'missionnav', 'navhome'], ['button', 'skillsnav', 'navhome'], ['button', 'tokensnav', 'navhome'],
     ['nav', 'sidebar'], ['button', 'sidetoggle'], ['span', 'sidecur'], ['span', 'sidewait'], ['ul', 'repolist'], ['p', 'skipped'], ['main', 'main'], ['div', 'toast'],
   ]) {
     const el = doc.createElement(tag);
     el.id = id;
+    if (cls) el.className = cls;
     doc.body.append(el);
   }
 
@@ -437,7 +438,7 @@ function createHarness(initialState, overrides = {}) {
     ResizeObserver: FakeResizeObserver,
     CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') },
     URLSearchParams,
-    requestAnimationFrame: (fn) => { fn(); return 1; },
+    requestAnimationFrame: overrides.requestAnimationFrame || ((fn) => { fn(); return 1; }),
     setTimeout: (fn, ms) => { const id = globalThis.setTimeout(fn, ms); timers.add(id); return id; },
     clearTimeout: (id) => { globalThis.clearTimeout(id); timers.delete(id); },
     setInterval: (fn, ms) => { const id = globalThis.setInterval(fn, ms); timers.add(id); return id; },
