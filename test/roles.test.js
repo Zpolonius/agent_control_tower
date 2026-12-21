@@ -129,7 +129,7 @@ test('den indbyggede reviewer-rolle kan bygges og bruger skillen', () => {
   const entry = real.list(r).find((x) => x.id === 'reviewer');
   assert.deepEqual([entry.name, entry.icon, entry.mode], ['Reviewer', 'oeje', 'report']);
   const b = real.build(r, 'reviewer', 'reviewer', '#42', new Date('2026-12-21T10:00:00Z'));
-  assert.match(b.text, /\/ultimate-pr-review/);
+  assert.match(b.text, /\/loop-review/);
   assert.match(b.text, /## Opgave\n\n#42/);
   assert.match(b.text, /docs\/reports\/2026-12-21-reviewer\.md/);
   assert.doesNotMatch(b.text, /\{\{\w+\}\}/);

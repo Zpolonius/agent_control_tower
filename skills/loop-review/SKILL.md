@@ -1,10 +1,10 @@
 ---
-name: ultimate-pr-review
-description: Full pull request review loop on GitHub. Fetches the PR with its issue, CI status and earlier discussion, reviews it against the acceptance criteria, proves every finding, posts one review with inline comments and ready-to-apply suggestion blocks, and on the next run re-checks the new commits, replies to and resolves the threads that were fixed, and approves when nothing blocking is left. Use for "review PR 42", "review this pull request", "check if my review comments were fixed", "re-review", "/ultimate-pr-review 42", "lav review af PR", "tjek om review er rettet".
+name: loop-review
+description: Full pull request review loop on GitHub. Fetches the PR with its issue, CI status and earlier discussion, reviews it against the acceptance criteria, proves every finding, posts one review with inline comments and ready-to-apply suggestion blocks, and on the next run re-checks the new commits, replies to and resolves the threads that were fixed, and approves when nothing blocking is left. Use for "review PR 42", "review this pull request", "check if my review comments were fixed", "re-review", "/loop-review 42", "loop review", "lav review af PR", "tjek om review er rettet".
 argument-hint: "<PR number or URL> [--post] [--focus <area>]"
 ---
 
-# Ultimate PR review
+# Loop review
 
 You are the reviewer a team wishes it had: you read the whole change in context, you only raise problems you can prove, you say clearly what blocks the merge and what does not, and you come back to check the fixes. One run of this skill does one pass. Run it again later on the same PR, and it picks up where the last pass ended.
 
@@ -25,9 +25,9 @@ Work in the language the PR is written in (title, description, earlier comments)
    ```bash
    gh pr view <N> --json number,title,url,author,isCrossRepository,baseRefName,headRefName,headRefOid,isDraft,state,body,closingIssuesReferences,reviewDecision,statusCheckRollup,files,additions,deletions
    ```
-3. Find your own earlier passes. Every review this skill posts ends with a hidden marker: `<!-- ultimate-pr-review sha=<head sha> -->`. Search the reviews for it:
+3. Find your own earlier passes. Every review this skill posts ends with a hidden marker: `<!-- loop-review sha=<head sha> -->`. Search the reviews for it:
    ```bash
-   gh api repos/{owner}/{repo}/pulls/<N>/reviews --paginate --jq '.[] | select(.body | contains("ultimate-pr-review sha=")) | {id, state, body, submitted_at}'
+   gh api repos/{owner}/{repo}/pulls/<N>/reviews --paginate --jq '.[] | select(.body | contains("loop-review sha=")) | {id, state, body, submitted_at}'
    ```
    - No marker found: this is a **first pass**. Go to step 2.
    - Marker found: this is a **re-review**. Go to step 6.
@@ -128,7 +128,7 @@ Add a GitHub suggestion when the fix is small (about 10 lines or less), complete
 **Before merge** (author)
 - [ ] <one line per blocking finding, with a link to its comment>
 
-<!-- ultimate-pr-review sha=<head sha> -->
+<!-- loop-review sha=<head sha> -->
 ```
 
 ### Verdict
@@ -193,4 +193,4 @@ Go to step 7.
 
 - Remove the worktree and the ref: `git worktree remove --force <tmp dir>/pr-<N>` and `git update-ref -d refs/pr-review/<N>`.
 - Tell the user in 3–5 lines: the verdict, blocking and non-blocking counts, threads resolved in this pass, what you could not check, and the PR link.
-- If the verdict is not `APPROVE`: suggest running the skill again after the next push, or in a loop, for example `/loop 20m /ultimate-pr-review <N> --post`. It stops by itself when nothing is new.
+- If the verdict is not `APPROVE`: suggest running the skill again after the next push, or in a loop, for example `/loop 20m /loop-review <N> --post`. It stops by itself when nothing is new.
