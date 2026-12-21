@@ -66,7 +66,7 @@
   const STATUS = {
     arbejder: { label: 'Arbejder', cls: 'work', glyph: '●' },
     afventer: { label: 'Venter på andet', cls: 'extwait', glyph: '◷' },
-    kvote: { label: 'Limit reached – venter på reset', cls: 'quota', glyph: '◴' },
+    kvote: { label: 'Kvote brugt – venter på nulstilling', cls: 'quota', glyph: '◴' },
     venter: { label: 'Venter på dig', cls: 'wait', glyph: '◐' },
     faerdig: { label: 'Færdig', cls: 'ready', glyph: '✓' },
     aaben: { label: 'Åben', cls: 'open', glyph: '▪' },
@@ -233,7 +233,7 @@
   function timeText(s) {
     if (s.endedAt) return `sluttede ${ago(s.endedAt)}`;
     if (s.status === 'faerdig') return `blev færdig ${ago(s.lastOutputAt)}`;
-    if (s.status === 'kvote') return `venter på reset (${dur(s.lastOutputAt)})`;
+    if (s.status === 'kvote') return `venter på nulstilling (${dur(s.lastOutputAt)})`;
     if (s.status === 'venter' || s.status === 'afventer') return `har ventet i ${dur(s.lastOutputAt)}`;
     return `har arbejdet i ${dur(s.startedAt)}`;
   }
@@ -241,13 +241,13 @@
     if (s.briefPending && s.exitCode == null) return `Starter op – opgaven som ${s.role ? s.role.name : 'rolle'} bliver indsat, når agenten er klar.`;
     // En tekst du selv har indsat, er ikke noget agenten har sagt.
     if (s.pendingPaste && s.exitCode == null) return 'Der ligger en indsat tekst klar – tryk Enter i terminalen for at sende den.';
-    if (s.status === 'kvote') return s.waitingDetail || s.lastLine || 'Limit reached – venter på reset';
+    if (s.status === 'kvote') return s.waitingDetail || s.lastLine || 'Kvote brugt – venter på nulstilling';
     // Et spørgsmål om godkendelse er det vigtigste at vise – ikke en tilfældig linje fra menuen.
     if (s.status === 'venter' && s.needsApproval) return 'Mangler din godkendelse';
     if (s.lastLine) return s.lastLine;
     if (s.status === 'afventer') return s.waitingDetail || (s.waitingFor ? `Venter på ${s.waitingFor}` : 'Venter på baggrundsarbejde');
     if (s.status === 'venter' && s.needsApproval) return 'Mangler din godkendelse';
-    return { arbejder: 'Går i gang…', venter: 'Venter på dit svar', kvote: 'Limit reached – venter på reset', faerdig: 'Færdig med opgaven', afsluttet: 'Færdig', fejlet: 'Stoppede med en fejl' }[s.status] || '';
+    return { arbejder: 'Går i gang…', venter: 'Venter på dit svar', kvote: 'Kvote brugt – venter på nulstilling', faerdig: 'Færdig med opgaven', afsluttet: 'Færdig', fejlet: 'Stoppede med en fejl' }[s.status] || '';
   }
   // ---------- resumé ----------
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -409,15 +409,7 @@
     const st = STATUS[s.status] || STATUS.afsluttet;
     const action = { venter: 'Svar agenten', fejlet: 'Se fejlen', kvote: 'Se status', faerdig: 'Se resultatet', afventer: 'Følg med', arbejder: 'Følg med', afsluttet: 'Se resultatet' }[s.status];
     const quick = quickApproveButtons(s, 'q');
-    const wtActions = s.exitCode != null && s.worktree && !s.worktree.cleaned ? [
-      h('button', { type: 'button', class: 'btn small primary', 'data-key': `wtmerge:${s.id}`,
-        onclick: () => cleanupWorktree(s.id, { merge: true, deleteBranch: true }) }, 'Merge & ryd op'),
-      state.wtForcePrompt[s.id]
-        ? h('button', { type: 'button', class: 'btn small danger', 'data-key': `wtforce:${s.id}`,
-          onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false, force: true }) }, 'Tving fjernelse')
-        : h('button', { type: 'button', class: 'btn small', 'data-key': `wtclean:${s.id}`,
-          onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false }) }, 'Fjern worktree'),
-    ] : [];
+    const wtActions = worktreeCleanupButtons(s, 'wt');
     return h('li', { class: `deskcard ${st.cls}` },
       robot(s.status, false, s.role && s.role.icon, modelOf(s)),
       h('div', { class: 'deskinfo' },
@@ -640,7 +632,7 @@
       $('announce').textContent = [
         w ? plural(w, 'agent venter på dig', 'agenter venter på dig') : '',
         f ? plural(f, 'agent er stoppet med en fejl', 'agenter er stoppet med en fejl') : '',
-        q ? plural(q, 'agent har brugt kvoten og venter på reset', 'agenter har brugt kvoten og venter på reset') : '',
+        q ? plural(q, 'agent har brugt kvoten og venter på nulstilling', 'agenter har brugt kvoten og venter på nulstilling') : '',
         r ? plural(r, 'agent er færdig', 'agenter er færdige') : '',
       ].filter(Boolean).join(', ');
     }
@@ -656,9 +648,9 @@
       '{a} venter på et ja eller nej fra dig i {r}.',
     ],
     kvote: [
-      '{a} i {r}: Limit reached – venter på reset.',
-      '{a} har brugt sin kvote i {r} og venter på reset.',
-      '{a} i {r} har ramt kvotegrænsen – venter på reset.',
+      '{a} i {r}: kvote brugt – venter på nulstilling.',
+      '{a} har brugt sin kvote i {r} og venter på nulstilling.',
+      '{a} i {r} har ramt kvotegrænsen – venter på nulstilling.',
     ],
     venter: [
       '{a} har rakt hånden op i {r}.',
@@ -687,8 +679,8 @@
     ],
     titleWait: ['Hallo? En agent venter', 'Nogen rækker hånden op', 'Du bliver savnet', 'Agenten tripper'],
     titleWaitMany: ['agenter venter – de er begyndt at snakke om dig', 'agenter står i kø', 'agenter tripper'],
-    titleQuota: ['Limit reached – venter på reset'],
-    titleQuotaMany: ['agenter venter på quota reset'],
+    titleQuota: ['Kvote brugt – venter på nulstilling'],
+    titleQuotaMany: ['agenter venter på nulstilling af kvote'],
     titleReady: ['En agent er færdig', 'Opgave løst – klar til tjek'],
     titleReadyMany: ['agenter er færdige – klar til tjek'],
     titleFail: ['En agent ligger ned', 'Der røg en agent', 'Agent nede – send kaffe'],
@@ -771,7 +763,7 @@
     if (prefs.notify && canNotify() && Notification.permission === 'granted') {
       try {
         const title = kind === 'fejlet' ? 'En agent er gået ned'
-          : kind === 'kvote' ? 'Limit reached – venter på reset'
+          : kind === 'kvote' ? 'Kvote brugt – venter på nulstilling'
           : kind === 'venter' ? (s.needsApproval ? 'En agent mangler godkendelse' : 'En agent venter på dig')
           : 'En agent er færdig';
         const n = new Notification(title, { body: text, tag: `ct-${s.id}` });
@@ -1031,7 +1023,7 @@
       h('li', {}, h('strong', { text: String(dirty) }), ' med ændringer'),
       h('li', { class: working ? 'work' : '' }, h('strong', { text: String(working) }), ' arbejder'),
       extWaiting ? h('li', { class: 'extwait' }, h('strong', { text: String(extWaiting) }), ' venter på andet') : null,
-      quota ? h('li', { class: 'quota' }, h('strong', { text: String(quota) }), ' quota used – waiting for reset') : null,
+      quota ? h('li', { class: 'quota' }, h('strong', { text: String(quota) }), ' kvote brugt – venter på nulstilling') : null,
       h('li', { class: waiting ? 'wait' : '' }, h('strong', { text: String(waiting) }), ' venter på dig'),
       ready ? h('li', { class: 'ready' }, h('strong', { text: String(ready) }), ready === 1 ? ' færdig' : ' færdige') : null,
       totalTok ? h('li', { class: 'tokpill' }, h('button', {
@@ -1116,7 +1108,7 @@
     }
     if (!state.repo && state.page === 'mission') { main.replaceChildren(h('h2', { text: 'Mission Control' }), h('section', { id: 'panel', class: 'panel' })); missionPanel($('panel'), null); return; }
     if (!state.repo && state.page === 'skills') { main.replaceChildren(h('h2', { text: 'Skills' }), h('section', { id: 'panel', class: 'panel' })); skillsPanel($('panel'), null); return; }
-    if (!state.repo && state.page === 'tokens') { main.replaceChildren(h('h2', { text: 'Token-regnskab' }), h('section', { id: 'panel', class: 'panel' })); tokensPanel($('panel')); return; }
+    if (!state.repo && state.page === 'tokens') { main.replaceChildren(h('h2', { text: 'Regnskab' }), h('section', { id: 'panel', class: 'panel' })); tokensPanel($('panel')); return; }
     if (!state.repo) { main.replaceChildren(dashboard()); return; }
     const repo = state.data.repos.find((r) => r.name === state.repo);
     if (state.view.startsWith('term:') && !sessionsFor(state.repo).some((s) => s.id === state.view.slice(5))) {
@@ -1256,7 +1248,7 @@
       onclick: () => { state.view = id; syncUrl(false); renderTabs(); renderPanel(); refocus(`tab:${id}`); },
     }, lead || null, label, extra);
   }
-  const branchText = (r) => (r.detached ? `intet branch – står på commit ${r.oid || '?'}` : r.branch || 'ingen branch');
+  const branchText = (r) => (r.detached ? `ingen branch – står på commit ${r.oid || '?'}` : r.branch || 'ingen branch');
 
   function renderPanel() {
     renderPanelView();
@@ -1346,7 +1338,7 @@
     }
     if (quota.length) {
       return h('div', { class: 'next quota' }, h('div', {},
-        h('p', { class: 'nexttitle', text: quota.length === 1 ? 'Limit reached – venter på reset' : `${quota.length} agenter: Limit reached – venter på reset` }),
+        h('p', { class: 'nexttitle', text: quota.length === 1 ? 'Kvote brugt – venter på nulstilling' : `${quota.length} agenter: Kvote brugt – venter på nulstilling` }),
         h('p', { class: 'nextsub', text: `${quota[0].name} i ${quota[0].repo}${quota[0].waitingDetail ? ` – ${quota[0].waitingDetail}` : ''}.` })),
       jump(quota[0], 'Se status', false));
     }
@@ -2434,10 +2426,10 @@
     return t;
   }
 
-  function confirmButton(label, sure, cls, action) {
+  function confirmButton(label, sure, cls, action, dataKey) {
     let armed = false;
     let timer;
-    const b = h('button', { type: 'button', class: `btn small ${cls}` }, label);
+    const b = h('button', { type: 'button', class: `btn small ${cls}`, 'data-key': dataKey || null }, label);
     b.addEventListener('click', () => {
       if (!armed) {
         armed = true; b.textContent = sure;
@@ -2450,6 +2442,28 @@
     return b;
   }
 
+  function worktreeCleanupButtons(s, prefix) {
+    if (s.exitCode == null || !s.worktree || s.worktree.cleaned) return [];
+    return [
+      h('button', { type: 'button', class: 'btn small primary', 'data-key': `${prefix}merge:${s.id}`,
+        onclick: () => cleanupWorktree(s.id, { merge: true, deleteBranch: true }) }, 'Merge & ryd op'),
+      state.wtForcePrompt[s.id]
+        ? h('button', { type: 'button', class: 'btn small danger', 'data-key': `${prefix}force:${s.id}`,
+          onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false, force: true }) }, 'Tving fjernelse')
+        : h('button', { type: 'button', class: 'btn small', 'data-key': `${prefix}clean:${s.id}`,
+          onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false }) }, 'Fjern worktree (behold branch)'),
+      confirmButton('Slet worktree & branch', 'Bekræft sletning', 'danger',
+        () => cleanupWorktree(s.id, { merge: false, deleteBranch: true, force: true }), `${prefix}delete:${s.id}`),
+    ];
+  }
+
+  function sessionStopButtons(s, extra = []) {
+    if (s.exitCode == null) {
+      return [confirmButton('Stop', 'Bekræft stop', 'danger', () => removeSession(s.id, false), `stop:${s.id}`)];
+    }
+    return [...extra, h('button', { type: 'button', class: 'btn small', 'data-key': `remove:${s.id}`, onclick: () => removeSession(s.id, true) }, 'Fjern')].filter(Boolean);
+  }
+
   function updateTermButtons(s) {
     renderReviewBox(s);
     const box = $('termbuttons');
@@ -2460,19 +2474,8 @@
     const hadFocus = box.contains(document.activeElement);
     const again = s.kind === 'agent' && state.data.repos.some((r) => r.name === s.repo) && state.data.agents.some((a) => a.id === s.agentId)
       ? h('button', { type: 'button', class: 'btn small', onclick: () => start('agent', s.agentId, s.repo) }, 'Start igen') : null;
-    const wtBtns = s.exitCode != null && s.worktree && !s.worktree.cleaned ? [
-      h('button', { type: 'button', class: 'btn small primary', 'data-key': `termwtmerge:${s.id}`,
-        onclick: () => cleanupWorktree(s.id, { merge: true, deleteBranch: true }) }, 'Merge & ryd op'),
-      state.wtForcePrompt[s.id]
-        ? h('button', { type: 'button', class: 'btn small danger', 'data-key': `termwtforce:${s.id}`,
-          onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false, force: true }) }, 'Tving fjernelse')
-        : h('button', { type: 'button', class: 'btn small', 'data-key': `termwtclean:${s.id}`,
-          onclick: () => cleanupWorktree(s.id, { merge: false, deleteBranch: false }) }, 'Fjern worktree (behold branch)'),
-      confirmButton('Slet worktree & branch', 'Tryk igen for at slette', 'danger', () => cleanupWorktree(s.id, { merge: false, deleteBranch: true, force: true })),
-    ] : [];
-    box.replaceChildren(...(s.exitCode == null
-      ? [confirmButton('Stop', 'Tryk igen for at stoppe', 'danger', () => removeSession(s.id, false))]
-      : [...wtBtns, again, h('button', { type: 'button', class: 'btn small', onclick: () => removeSession(s.id, true) }, 'Fjern fra listen')].filter(Boolean)));
+    const wtBtns = worktreeCleanupButtons(s, 'termwt');
+    box.replaceChildren(...sessionStopButtons(s, [...wtBtns, again]));
     const hint = $('termhint');
     if (hint) hint.textContent = s.kind === 'agent' && s.exitCode == null ? `»Venter på dig« / »Færdig« = ingen aktivitet i ${state.data.idleSeconds} sek. uden aktive opgaver · F6 forlader terminalen` : 'F6 forlader terminalen';
     // Knapper der kun giver mening mens agenten kører, vises ikke bagefter.
@@ -2643,8 +2646,7 @@
   }
 
   function cellStopButtons(s) {
-    if (s.exitCode == null) return [confirmButton('Stop', 'Bekræft stop', 'danger', () => removeSession(s.id, false))];
-    return [h('button', { type: 'button', class: 'btn small', onclick: () => removeSession(s.id, true) }, 'Fjern')];
+    return sessionStopButtons(s);
   }
 
   function missionPanel(panel, repoScope) {
