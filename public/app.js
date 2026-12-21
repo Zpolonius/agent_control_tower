@@ -17,6 +17,29 @@
     return n;
   }
 
+  function errorBox(message, onRetry) {
+    const alert = h('p', { class: 'alert', role: 'alert', text: message || 'Der opstod en fejl.' });
+    if (!onRetry) return alert;
+    const btn = h('button', {
+      type: 'button',
+      class: 'btn small',
+      onclick: () => {
+        if (btn.hasAttribute('disabled')) return;
+        btn.setAttribute('disabled', '');
+        onRetry();
+      },
+    }, 'Prøv igen');
+    return h('div', { class: 'errbox' }, alert, btn);
+  }
+
+  let panelReqSeq = 0;
+  function trackPanel(panel, check) {
+    const req = String(++panelReqSeq);
+    const wasConnected = panel.isConnected;
+    panel.dataset.req = req;
+    return () => (!wasConnected || panel.isConnected) && panel.dataset.req === req && check();
+  }
+
   const state = {
     data: null, repo: null, page: 'home', view: 'overview', filter: '', offline: false, tokenPeriod: 'all',
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
@@ -1488,13 +1511,14 @@
   // ---------- hjerne ----------
   async function brainPanel(panel) {
     const repo = state.repo;
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'brain');
     panel.replaceChildren(h('p', { class: 'empty', text: 'Læser hjernen…' }));
     let files;
     try { files = (await api(`/api/brain?repo=${encodeURIComponent(repo)}`)).files; } catch (err) {
-      if (state.repo === repo && state.view === 'brain') panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(errorBox(err.message, () => brainPanel(panel)));
       return;
     }
-    if (state.repo !== repo || state.view !== 'brain') return;
+    if (!still()) return;
     if (!files.length) {
       panel.replaceChildren(h('p', { class: 'empty', text: 'Dette repo har ingen hjerne endnu. Control Tower kigger efter en docs-mappe, CLAUDE.md, AGENTS.md og .claude.' }));
       return;
@@ -1503,17 +1527,20 @@
     const nav = h('ul', { class: 'brainfiles', 'aria-label': 'Filer i hjernen' });
     const open = async (path, push) => {
       state.brainFile[repo] = path;
-      if (state.repo === repo && state.view === 'brain') syncUrl(!push);
+      if (still()) syncUrl(!push);
+      const stillFile = trackPanel(view, () => still() && state.brainFile[repo] === path);
       for (const b of nav.querySelectorAll('button')) { if (b.dataset.path === path) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
       view.replaceChildren(h('p', { class: 'empty', text: 'Åbner…' }));
       try {
         const f = await api(`/api/brain/file?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`);
-        if (state.brainFile[repo] !== path) return;
+        if (!stillFile()) return;
         view.replaceChildren(
           h('p', { class: 'filemeta', text: `${f.path} · ændret ${ago(f.mtime)}${f.truncated ? ' · viser kun starten af filen' : ''}` }),
           window.renderMarkdown(f.content));
         view.scrollTop = 0;
-      } catch (err) { view.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message })); }
+      } catch (err) {
+        if (stillFile()) view.replaceChildren(errorBox(err.message, () => open(path, false)));
+      }
     };
     for (const f of files) {
       nav.append(h('li', {}, h('button', { type: 'button', 'data-path': f.path, onclick: () => open(f.path, true) },
@@ -1564,18 +1591,19 @@
   }
 
   async function skillsPanel(panel, repo) {
-    const still = () => (repo ? state.repo === repo && state.view === 'skills' : !state.repo && state.page === 'skills');
+    const key = repo || '';
+    if (state.skill[key]) return skillDetail(panel, repo, key);
+    const still = trackPanel(panel, () => (repo ? state.repo === repo && state.view === 'skills' : !state.repo && state.page === 'skills'));
     panel.className = 'panel';
     panel.replaceChildren(h('p', { class: 'empty', text: 'Finder skills…' }));
     let data;
     try { data = await api(repo ? `/api/skills?repo=${encodeURIComponent(repo)}` : '/api/skills'); } catch (err) {
-      if (still()) panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(errorBox(err.message, () => skillsPanel(panel, repo)));
       return;
     }
     if (!still()) return;
-    const key = repo || '';
     const open = (sk, r) => { state.skill[key] = { scope: sk.scope, id: sk.id, repo: r }; skillsPanel(panel, repo); };
-    if (state.skill[key]) return skillDetail(panel, repo, key, still);
+    if (state.skill[key]) return skillDetail(panel, repo, key);
 
     const personalNames = new Set(data.personal.filter((s) => s.source !== 'synced').map((s) => s.name));
     const own = data.personal.filter((s) => s.source !== 'synced');
@@ -1601,13 +1629,15 @@
     panel.replaceChildren(...nodes);
   }
 
-  async function skillDetail(panel, repo, key, still) {
+  async function skillDetail(panel, repo, key) {
     const sel = state.skill[key];
+    const still = trackPanel(panel, () => (repo ? state.repo === repo && state.view === 'skills' : !state.repo && state.page === 'skills') && state.skill[key] === sel);
     const back = h('button', { type: 'button', class: 'btn small', onclick: () => { delete state.skill[key]; skillsPanel(panel, repo); } }, '← Alle skills');
+    panel.replaceChildren(h('div', { class: 'panelbar' }, back), h('p', { class: 'empty', text: 'Åbner skill…' }));
     const q = sel.scope === 'personal' ? 'scope=personal' : `scope=project&repo=${encodeURIComponent(sel.repo)}`;
     let f;
     try { f = await api(`/api/skills/file?${q}&id=${encodeURIComponent(sel.id)}`); } catch (err) {
-      if (still()) panel.replaceChildren(back, h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => skillDetail(panel, repo, key)));
       return;
     }
     if (!still()) return;
@@ -1727,11 +1757,11 @@
 
   async function rolesPanel(panel) {
     const repo = state.repo;
-    const still = () => state.repo === repo && state.view === 'roles';
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'roles');
     panel.replaceChildren(h('p', { class: 'empty', text: 'Finder roller…' }));
     let data;
     try { data = await api(`/api/roles?repo=${encodeURIComponent(repo)}`); } catch (err) {
-      if (still()) panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(errorBox(err.message, () => rolesPanel(panel)));
       return;
     }
     if (!still()) return;
@@ -1774,11 +1804,11 @@
 
   async function reportsPanel(panel) {
     const repo = state.repo;
-    const still = () => state.repo === repo && state.view === 'reports';
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'reports');
     panel.replaceChildren(h('p', { class: 'empty', text: 'Finder rapporter…' }));
     let data;
     try { data = await api(`/api/roles?repo=${encodeURIComponent(repo)}`); } catch (err) {
-      if (still()) panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(errorBox(err.message, () => reportsPanel(panel)));
       return;
     }
     if (!still()) return;
@@ -1793,13 +1823,15 @@
     const open = async (name) => {
       state.report = state.report || {};
       state.report[repo] = name;
+      const stillFile = trackPanel(view, () => still() && !!state.report && state.report[repo] === name);
       for (const b of nav.querySelectorAll('button')) { if (b.dataset.name === name) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
       view.replaceChildren(h('p', { class: 'empty', text: 'Åbner…' }));
       let f;
       try { f = await api(`/api/reports/file?repo=${encodeURIComponent(repo)}&name=${encodeURIComponent(name)}`); } catch (err) {
-        view.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message })); return;
+        if (stillFile()) view.replaceChildren(errorBox(err.message, () => open(name)));
+        return;
       }
-      if (!state.report || state.report[repo] !== name) return;
+      if (!stillFile()) return;
       const text = (x) => `Fund ${x.id} fra rapporten docs/reports/${name}${x.severity ? ` (alvor: ${x.severity})` : ''}: ${x.title}\n\n${x.body}`;
       const send = (roleId, input) => start('agent', $('reportagent').value, repo, roleId, input);
       const findings = f.findings.filter((x) => x.severity !== 'info');
@@ -1845,12 +1877,12 @@
 
   async function issuesPanel(panel, fresh) {
     const repo = state.repo;
-    const still = () => state.repo === repo && state.view === 'issues';
-    panel.replaceChildren(h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
     if (state.issue[repo]) return issueDetail(panel, repo, state.issue[repo]);
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'issues');
+    panel.replaceChildren(h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
     let data;
     try { data = await api(`/api/issues?repo=${encodeURIComponent(repo)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
-      if (still()) panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(errorBox(err.message, () => issuesPanel(panel, fresh)));
       return;
     }
     if (!still()) return;
@@ -1963,8 +1995,9 @@
   }
 
   async function issueDetail(panel, repo, number) {
-    const still = () => state.repo === repo && state.view === 'issues' && state.issue[repo] === number;
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'issues' && state.issue[repo] === number);
     const back = h('button', { type: 'button', class: 'btn small', onclick: () => { delete state.issue[repo]; syncUrl(false); issuesPanel(panel); } }, '← Alle issues');
+    panel.replaceChildren(h('div', { class: 'panelbar' }, back), h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
     let issue, skills, rolesData;
     try {
       [issue, skills, rolesData] = await Promise.all([
@@ -1973,11 +2006,11 @@
         api(`/api/roles?repo=${encodeURIComponent(repo)}`).catch(() => ({ roles: [] })),
       ]);
     } catch (err) {
-      if (still()) panel.replaceChildren(back, h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => issueDetail(panel, repo, number)));
       return;
     }
     if (!still()) return;
-    if (!issue.available) { panel.replaceChildren(back, h('p', { class: 'alert', role: 'alert', text: issue.reason })); return; }
+    if (!issue.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(issue.reason, () => issueDetail(panel, repo, number))); return; }
 
     // Skills kan kun bruges med navne der er sikre at skrive som /kommando.
     const names = [...new Set([...skills.project, ...skills.personal].map((s) => s.name).filter((n) => /^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(n)))];
@@ -2030,13 +2063,13 @@
   // ---------- pull requests ----------
   async function prPanel(panel, fresh) {
     const repo = state.repo;
-    const still = () => state.repo === repo && state.view === 'prs';
     const open = state.pr[repo];
-    panel.replaceChildren(h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
     if (open) return prDetail(panel, repo, open);
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'prs');
+    panel.replaceChildren(h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
     let data;
     try { data = await api(`/api/prs?repo=${encodeURIComponent(repo)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
-      if (still()) panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(errorBox(err.message, () => prPanel(panel, fresh)));
       return;
     }
     if (!still()) return;
@@ -2160,8 +2193,9 @@
   }
 
   async function prDetail(panel, repo, number) {
-    const still = () => state.repo === repo && state.view === 'prs' && state.pr[repo] === number;
+    const still = trackPanel(panel, () => state.repo === repo && state.view === 'prs' && state.pr[repo] === number);
     const back = h('button', { type: 'button', class: 'btn small', onclick: () => { delete state.pr[repo]; syncUrl(false); prPanel(panel); } }, '← Alle pull requests');
+    panel.replaceChildren(h('div', { class: 'panelbar' }, back), h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
     let pr, rolesData;
     try {
       [pr, rolesData] = await Promise.all([
@@ -2169,11 +2203,11 @@
         api(`/api/roles?repo=${encodeURIComponent(repo)}`).catch(() => ({ roles: [] })),
       ]);
     } catch (err) {
-      if (still()) panel.replaceChildren(back, h('p', { class: 'alert', role: 'alert', text: err.message }));
+      if (still()) panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => prDetail(panel, repo, number)));
       return;
     }
     if (!still()) return;
-    if (!pr.available) { panel.replaceChildren(back, h('p', { class: 'alert', role: 'alert', text: pr.reason })); return; }
+    if (!pr.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(pr.reason, () => prDetail(panel, repo, number))); return; }
     const STATE = { APPROVED: 'godkendt', CHANGES_REQUESTED: 'ændringer ønsket', COMMENTED: 'kommentar', DISMISSED: 'afvist' };
     const byTime = (a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0);
     const hasBody = (it) => !!(it.body && it.body.trim());
@@ -2763,7 +2797,11 @@
         }, state.missionCols === 1 ? '◫ 2 kolonner' : '▭ 1 kolonne') : null));
 
     if (!list.length) {
-      panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Der kører ingen terminaler eller agenter lige nu. Start en agent fra et repo for at se den live her.' }));
+      panel.replaceChildren(
+        bar,
+        h('p', { class: 'empty', 'data-missionempty': '1', text: 'Der kører ingen terminaler eller agenter lige nu. Start en agent fra et repo for at se den live her.' }),
+        h('div', { class: 'cardactions' },
+          h('button', { type: 'button', class: 'btn', onclick: () => (repoScope ? go(repoScope, 'overview') : go(null)) }, 'Gå til Overblik')));
       return;
     }
 
@@ -2827,7 +2865,20 @@
     if (!saved && !pendingId) pendingMissionFocus = null;
     const lost = !!opts.lostMissionFocus;
     const grid = panel.querySelector('[data-missiongrid]');
+    const empty = panel.querySelector('[data-missionempty]');
     const { list, allCount, activeCount } = missionSessions(repoScope);
+    if (!list.length) {
+      if (empty) {
+        const cnt = panel.querySelector('[data-missioncount]');
+        const expected = repoScope
+          ? `${plural(0, 'session', 'sessioner')} i ${repoScope} side om side.`
+          : `Live multi-terminal overblik (${activeCount} aktive af ${allCount} sessioner). Klik direkte i en terminal for at skrive.`;
+        if (cnt && cnt.textContent !== expected) cnt.textContent = expected;
+        return;
+      }
+      missionPanel(panel, repoScope);
+      return;
+    }
     const nextIds = list.map((s) => s.id).join(',');
     if (!grid || grid.dataset.ids !== nextIds) {
       let focusTermId = null;
@@ -3020,11 +3071,13 @@
   // ---------- token-regnskab ----------
   const PERIODS = [['today', 'I dag'], ['7d', '7 dage'], ['30d', '30 dage'], ['all', 'Altid']];
 
-  function barCell(part, total) {
-    const pct = total > 0 ? Math.round((part / total) * 100) : 0;
+  function barCell(part, total, srSuffix) {
+    const p = Number(part) || 0;
+    const t = Number(total) || 0;
+    const pct = t > 0 ? Math.max(0, Math.round((p / t) * 100)) : 0;
     return h('div', { class: 'tokbarwrap' },
       h('span', { class: 'tokbar', 'aria-hidden': 'true' }, h('i', { style: `width: ${pct}%` })),
-      h('span', { class: 'tokpct', text: `${pct}%` }));
+      h('span', { class: 'tokpct' }, `${pct}%`, srSuffix ? h('span', { class: 'sr', text: srSuffix }) : null));
   }
 
   function tokTable(headers, rows) {
@@ -3034,16 +3087,7 @@
   }
 
   async function tokensPanel(panel, fresh) {
-    const still = () => !state.repo && state.page === 'tokens';
-    panel.className = 'panel';
-    panel.replaceChildren(h('p', { class: 'empty', text: 'Samler token-regnskab…' }));
-    let data;
-    try { data = await api(`/api/tokens?period=${encodeURIComponent(state.tokenPeriod)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
-      if (still()) panel.replaceChildren(h('p', { class: 'alert', role: 'alert', text: err.message }));
-      return;
-    }
-    if (!still()) return;
-
+    const still = trackPanel(panel, () => !state.repo && state.page === 'tokens');
     const bar = h('div', { class: 'panelbar' },
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Periode' },
         PERIODS.map(([id, label]) => h('button', {
@@ -3051,6 +3095,14 @@
           onclick: () => { state.tokenPeriod = id; tokensPanel(panel); },
         }, label))),
       h('button', { type: 'button', class: 'btn small', onclick: () => tokensPanel(panel, true) }, 'Opdater'));
+    panel.className = 'panel';
+    panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Samler token-regnskab…' }));
+    let data;
+    try { data = await api(`/api/tokens?period=${encodeURIComponent(state.tokenPeriod)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
+      if (still()) panel.replaceChildren(bar, errorBox(err.message, () => tokensPanel(panel, fresh)));
+      return;
+    }
+    if (!still()) return;
 
     const t = data.totals;
     const cTot = cacheTotal(t);
@@ -3123,7 +3175,7 @@
     }
 
     if (data.byDay.length) {
-      const maxDay = Math.max(...data.byDay.map((d) => d.total), 1);
+      const maxDay = Math.max(...data.byDay.map((d) => Number(d.total) || 0), 0);
       nodes.push(h('h3', { text: 'Pr. dag' }), tokTable(
         [['Dato'], ['Svar', true], ['Input', true], ['Cache', true], ['Output', true], ['Total', true], ['Aktivitet']],
         data.byDay.map((d) => h('tr', {},
@@ -3133,7 +3185,7 @@
           h('td', { class: 'num', text: fmtInt(cacheTotal(d)) }),
           h('td', { class: 'num', text: fmtInt(d.output) }),
           h('td', { class: 'num' }, h('strong', { text: fmtInt(d.total) })),
-          h('td', {}, h('div', { class: 'tokbarwrap' }, h('span', { class: 'tokbar', 'aria-hidden': 'true' }, h('i', { style: `width: ${Math.round((d.total / maxDay) * 100)}%` }))))))));
+          h('td', {}, barCell(d.total, maxDay, ' af topdag'))))));
     }
 
     if (data.sessions.length) {
