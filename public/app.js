@@ -1012,6 +1012,36 @@
     return !!again;
   }
 
+  // Navigation i panelet (åbn/luk detalje): den gamle knap forsvinder med replaceChildren, så fokus flyttes eksplicit.
+  // Kun brugerens eget klik beder om det (startNav) – baggrundsopdateringer tegner om uden at røre fokus.
+  let navFocus = null;
+  function startNav(panel, itemKey) { navFocus = { panel, itemKey: itemKey || null }; }
+  // Fokus flyttes kun, hvis den er tabt (body/fjernet element) eller stadig er i panelet – ellers har brugeren selv flyttet den.
+  function navPending(panel) {
+    if (!navFocus || navFocus.panel !== panel) return false;
+    const a = document.activeElement;
+    if (!a || a === document.body || !a.isConnected || panel.contains(a)) return true;
+    navFocus = null;
+    return false;
+  }
+  function navFocusEl(el, keep) {
+    if (!el) return false;
+    if (!el.hasAttribute('tabindex') && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    if (!keep) navFocus = null;
+    return true;
+  }
+  // Indlæser/fejler: første knap i panelet (tilbage-knappen) eller selve beskeden får fokus, så det aldrig falder til body.
+  function navFocusLoading(panel, el) { if (navPending(panel)) navFocusEl(el, true); }
+  function navFocusDone(panel, el) { if (navPending(panel)) navFocusEl(el); }
+  // Tilbage til listen: rækken for det åbnede element hvis den stadig findes, ellers listens overskrift/første fokuserbare.
+  function navFocusList(panel, heading) {
+    if (!navPending(panel)) return;
+    const key = navFocus.itemKey;
+    const row = key ? panel.querySelector(`[data-key="${CSS.escape(key)}"]`) : null;
+    navFocusEl(row || heading || panel.querySelector('button'));
+  }
+
   const sessionsFor = (repo) => (state.data ? state.data.sessions.filter((s) => s.repo === repo) : []);
   const liveAgents = (repo) => sessionsFor(repo).filter((s) => s.kind === 'agent' && s.exitCode == null);
 
@@ -1351,6 +1381,7 @@
 
   function renderPanelView() {
     pendingMissionFocus = null;
+    navFocus = null;
     const panel = $('panel');
     if (!panel) return;
     syncSideMode();
@@ -1609,10 +1640,11 @@
     return dir;
   }
 
+  const skillRowKey = (scope, repo, id) => `skill:${scope}:${repo || ''}:${id}`;
   function skillCard(sk, repo, onOpen, shadowed) {
     const multiPersonal = state.data && Array.isArray(state.data.personalSkillsDirs) && state.data.personalSkillsDirs.length > 1;
     const showDirChip = sk.dirLabel && (sk.scope === 'project' || multiPersonal);
-    return h('li', {}, h('button', { type: 'button', class: 'skillrow', onclick: () => onOpen(sk, repo) },
+    return h('li', {}, h('button', { type: 'button', class: 'skillrow', 'data-key': skillRowKey(sk.scope, repo, sk.id), onclick: () => onOpen(sk, repo) },
       h('span', { class: 'skillname', text: `/${sk.name}` }),
       h('span', { class: 'skilldesc', text: sk.description || 'Ingen beskrivelse – agenten ved ikke, hvornår den skal bruge denne skill.' }),
       h('span', { class: 'cardrow' },
@@ -1639,14 +1671,16 @@
     if (state.skill[key]) return skillDetail(panel, repo, key);
     const still = trackPanel(panel, () => (repo ? state.repo === repo && state.view === 'skills' : !state.repo && state.page === 'skills'));
     panel.className = 'panel';
-    panel.replaceChildren(h('p', { class: 'empty', text: 'Finder skills…' }));
+    const loadMsg = h('p', { class: 'empty', text: 'Finder skills…' });
+    panel.replaceChildren(loadMsg);
+    navFocusLoading(panel, loadMsg);
     let data;
     try { data = await api(repo ? `/api/skills?repo=${encodeURIComponent(repo)}` : '/api/skills'); } catch (err) {
-      if (still()) panel.replaceChildren(errorBox(err.message, () => skillsPanel(panel, repo)));
+      if (still()) { const eb = errorBox(err.message, () => { startNav(panel); skillsPanel(panel, repo); }); panel.replaceChildren(eb); navFocusDone(panel, eb.querySelector('button') || eb); }
       return;
     }
     if (!still()) return;
-    const open = (sk, r) => { state.skill[key] = { scope: sk.scope, id: sk.id, repo: r }; skillsPanel(panel, repo); };
+    const open = (sk, r) => { state.skill[key] = { scope: sk.scope, id: sk.id, repo: r }; startNav(panel); skillsPanel(panel, repo); };
     if (state.skill[key]) return skillDetail(panel, repo, key);
 
     const personalNames = new Set(data.personal.filter((s) => s.source !== 'synced').map((s) => s.name));
@@ -1671,29 +1705,33 @@
       nodes.push(h('p', { class: 'hint', text: 'Vil du oprette en ny skill? Åbn et repo, start en agent, og brug formularen under fanen Skills.' }));
     } else nodes.push(skillForm(repo, data));
     panel.replaceChildren(...nodes);
+    navFocusList(panel, panel.querySelector('h3'));
   }
 
   async function skillDetail(panel, repo, key) {
     const sel = state.skill[key];
     const still = trackPanel(panel, () => (repo ? state.repo === repo && state.view === 'skills' : !state.repo && state.page === 'skills') && state.skill[key] === sel);
-    const back = h('button', { type: 'button', class: 'btn small', onclick: () => { delete state.skill[key]; skillsPanel(panel, repo); } }, '← Alle skills');
+    const back = h('button', { type: 'button', class: 'btn small', onclick: () => { startNav(panel, skillRowKey(sel.scope, sel.repo, sel.id)); delete state.skill[key]; skillsPanel(panel, repo); } }, '← Alle skills');
     panel.replaceChildren(h('div', { class: 'panelbar' }, back), h('p', { class: 'empty', text: 'Åbner skill…' }));
+    navFocusLoading(panel, back);
     const q = sel.scope === 'personal' ? 'scope=personal' : `scope=project&repo=${encodeURIComponent(sel.repo)}`;
     let f;
     try { f = await api(`/api/skills/file?${q}&id=${encodeURIComponent(sel.id)}`); } catch (err) {
-      if (still()) panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => skillDetail(panel, repo, key)));
+      if (still()) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => { startNav(panel); skillDetail(panel, repo, key); })); navFocusDone(panel, back); }
       return;
     }
     if (!still()) return;
     const scopeInfo = f.scope === 'personal'
       ? `Personlig skill${f.dirLabel ? ` · ${f.dirLabel}` : ''}`
       : `Skill i ${sel.repo}${f.dirLabel ? ` · ${f.dirLabel}` : ''}`;
+    const skillHead = h('h3', { class: 'plain', text: `/${f.name}` });
     panel.replaceChildren(
       h('div', { class: 'panelbar' }, back),
-      h('h3', { class: 'plain', text: `/${f.name}` }),
+      skillHead,
       h('p', { class: 'sub', text: `${scopeInfo} · ${f.id.replace(/^\d+:/, '')} · ændret ${ago(f.mtime)}${f.truncated ? ' · viser kun starten' : ''}` }),
       h('p', { class: 'skillwhen' }, h('strong', { text: 'Bruges når: ' }), f.description || 'Ingen beskrivelse.'),
       h('article', { class: 'brainview' }, window.renderMarkdown(f.content)));
+    navFocusDone(panel, skillHead);
   }
 
   function skillForm(repo, data) {
@@ -1923,23 +1961,27 @@
     const repo = state.repo;
     if (state.issue[repo]) return issueDetail(panel, repo, state.issue[repo]);
     const still = trackPanel(panel, () => state.repo === repo && state.view === 'issues');
-    panel.replaceChildren(h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
+    const loadMsg = h('p', { class: 'empty', text: 'Henter fra GitHub…' });
+    panel.replaceChildren(loadMsg);
+    navFocusLoading(panel, loadMsg);
     let data;
     try { data = await api(`/api/issues?repo=${encodeURIComponent(repo)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
-      if (still()) panel.replaceChildren(errorBox(err.message, () => issuesPanel(panel, fresh)));
+      if (still()) { const eb = errorBox(err.message, () => { startNav(panel); issuesPanel(panel, fresh); }); panel.replaceChildren(eb); navFocusDone(panel, eb.querySelector('button') || eb); }
       return;
     }
     if (!still()) return;
     if (data && data.available) state.issuesCache[repo] = data.issues || [];
-    const bar = h('div', { class: 'panelbar' }, h('h3', { text: data.available ? `Åbne issues (${data.issues.length})` : 'Åbne issues' }),
-      h('button', { type: 'button', class: 'btn small', onclick: () => issuesPanel(panel, true) }, 'Hent igen'));
-    if (!data.available) { panel.replaceChildren(bar, h('p', { class: 'alert', role: 'alert', text: data.reason })); return; }
-    if (!data.issues.length) { panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Ingen åbne issues i dette repo.' })); return; }
+    const listHead = h('h3', { text: data.available ? `Åbne issues (${data.issues.length})` : 'Åbne issues' });
+    const bar = h('div', { class: 'panelbar' }, listHead,
+      h('button', { type: 'button', class: 'btn small', onclick: () => { startNav(panel); issuesPanel(panel, true); } }, 'Hent igen'));
+    if (!data.available) { panel.replaceChildren(bar, h('p', { class: 'alert', role: 'alert', text: data.reason })); navFocusList(panel, listHead); return; }
+    if (!data.issues.length) { panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Ingen åbne issues i dette repo.' })); navFocusList(panel, listHead); return; }
     panel.replaceChildren(bar, h('ul', { class: 'prlist' }, data.issues.map((i) => h('li', {},
-      h('button', { type: 'button', class: 'prrow', onclick: () => { state.issue[repo] = i.number; syncUrl(false); issuesPanel(panel); } },
+      h('button', { type: 'button', class: 'prrow', 'data-key': `issue:${i.number}`, onclick: () => { state.issue[repo] = i.number; syncUrl(false); startNav(panel); issuesPanel(panel); } },
         h('span', { class: 'prnum', text: `#${i.number}` }),
         h('span', { class: 'prtitle' }, i.title, h('small', { text: `@${i.author} · ${ago(Date.parse(i.updatedAt))}${i.comments ? ` · ${i.comments} kommentar${i.comments === 1 ? '' : 'er'}` : ''}${i.assignees.length ? ` · tildelt ${i.assignees.map((a) => `@${a}`).join(', ')}` : ''}` })),
         i.labels.map((l) => chip(l)))))));
+    navFocusList(panel, listHead);
   }
 
   function savedSendRole(repo, key) {
@@ -2040,8 +2082,9 @@
 
   async function issueDetail(panel, repo, number) {
     const still = trackPanel(panel, () => state.repo === repo && state.view === 'issues' && state.issue[repo] === number);
-    const back = h('button', { type: 'button', class: 'btn small', onclick: () => { delete state.issue[repo]; syncUrl(false); issuesPanel(panel); } }, '← Alle issues');
+    const back = h('button', { type: 'button', class: 'btn small', onclick: () => { const was = state.issue[repo]; delete state.issue[repo]; syncUrl(false); startNav(panel, `issue:${was}`); issuesPanel(panel); } }, '← Alle issues');
     panel.replaceChildren(h('div', { class: 'panelbar' }, back), h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
+    navFocusLoading(panel, back);
     let issue, skills, rolesData;
     try {
       [issue, skills, rolesData] = await Promise.all([
@@ -2050,11 +2093,11 @@
         api(`/api/roles?repo=${encodeURIComponent(repo)}`).catch(() => ({ roles: [] })),
       ]);
     } catch (err) {
-      if (still()) panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => issueDetail(panel, repo, number)));
+      if (still()) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => { startNav(panel); issueDetail(panel, repo, number); })); navFocusDone(panel, back); }
       return;
     }
     if (!still()) return;
-    if (!issue.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(issue.reason, () => issueDetail(panel, repo, number))); return; }
+    if (!issue.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(issue.reason, () => { startNav(panel); issueDetail(panel, repo, number); })); navFocusDone(panel, back); return; }
 
     // Skills kan kun bruges med navne der er sikre at skrive som /kommando.
     const names = [...new Set([...skills.project, ...skills.personal].map((s) => s.name).filter((n) => /^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(n)))];
@@ -2086,9 +2129,10 @@
       h('option', { value: '', selected: chosen === '' }, 'Ingen skill – send beskrivelsen'),
       names.map((n) => h('option', { value: n, selected: n === chosen }, `/${n}`)));
     show();
+    const issueHead = h('h3', { class: 'plain' }, `#${issue.number} ${issue.title} `, issue.labels.map((l) => chip(l)));
     panel.replaceChildren(...[
       h('div', { class: 'panelbar' }, back, targetCtrl.makeBar('top')),
-      h('h3', { class: 'plain' }, `#${issue.number} ${issue.title} `, issue.labels.map((l) => chip(l))),
+      issueHead,
       h('p', { class: 'sub' }, `@${issue.author} · opdateret ${ago(Date.parse(issue.updatedAt))} · `,
         /^https:\/\/github\.com\//.test(issue.url) ? h('a', { href: issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Åbn på GitHub') : null),
       h('div', { class: 'sendbox' },
@@ -2102,6 +2146,7 @@
         h('div', { class: 'reviewhead' }, h('span', {}, h('strong', { text: `@${c.author}` }), ` · ${ago(Date.parse(c.at))}`)),
         window.renderMarkdown(c.body)))) : null,
     ].filter(Boolean));
+    navFocusDone(panel, issueHead);
   }
 
   // ---------- pull requests ----------
@@ -2110,26 +2155,30 @@
     const open = state.pr[repo];
     if (open) return prDetail(panel, repo, open);
     const still = trackPanel(panel, () => state.repo === repo && state.view === 'prs');
-    panel.replaceChildren(h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
+    const loadMsg = h('p', { class: 'empty', text: 'Henter fra GitHub…' });
+    panel.replaceChildren(loadMsg);
+    navFocusLoading(panel, loadMsg);
     let data;
     try { data = await api(`/api/prs?repo=${encodeURIComponent(repo)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
-      if (still()) panel.replaceChildren(errorBox(err.message, () => prPanel(panel, fresh)));
+      if (still()) { const eb = errorBox(err.message, () => { startNav(panel); prPanel(panel, fresh); }); panel.replaceChildren(eb); navFocusDone(panel, eb.querySelector('button') || eb); }
       return;
     }
     if (!still()) return;
     if (data && data.available) state.prsCache[repo] = data.prs || [];
-    const bar = h('div', { class: 'panelbar' }, h('h3', { text: data && data.available ? `Åbne pull requests (${data.prs.length})` : 'Åbne pull requests' }),
-      h('button', { type: 'button', class: 'btn small', onclick: () => prPanel(panel, true) }, 'Hent igen'));
-    if (!data.available) { panel.replaceChildren(bar, h('p', { class: 'alert', role: 'alert', text: data.reason })); return; }
-    if (!data.prs.length) { panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Ingen åbne pull requests i dette repo.' })); return; }
+    const listHead = h('h3', { text: data && data.available ? `Åbne pull requests (${data.prs.length})` : 'Åbne pull requests' });
+    const bar = h('div', { class: 'panelbar' }, listHead,
+      h('button', { type: 'button', class: 'btn small', onclick: () => { startNav(panel); prPanel(panel, true); } }, 'Hent igen'));
+    if (!data.available) { panel.replaceChildren(bar, h('p', { class: 'alert', role: 'alert', text: data.reason })); navFocusList(panel, listHead); return; }
+    if (!data.prs.length) { panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Ingen åbne pull requests i dette repo.' })); navFocusList(panel, listHead); return; }
     panel.replaceChildren(bar, h('ul', { class: 'prlist' }, data.prs.map((p) => {
       const dec = DECISION[p.decision];
-      return h('li', {}, h('button', { type: 'button', class: 'prrow', onclick: () => { state.pr[repo] = p.number; syncUrl(false); prPanel(panel); } },
+      return h('li', {}, h('button', { type: 'button', class: 'prrow', 'data-key': `pr:${p.number}`, onclick: () => { state.pr[repo] = p.number; syncUrl(false); startNav(panel); prPanel(panel); } },
         h('span', { class: 'prnum', text: `#${p.number}` }),
         h('span', { class: 'prtitle' }, p.title, h('small', {}, h('span', { class: 'branch', text: p.branch }), ` · @${p.author} · ${ago(Date.parse(p.updatedAt))}`)),
         p.draft ? chip('Kladde', 'muted') : null,
         dec ? chip(dec[0], dec[1]) : null));
     })));
+    navFocusList(panel, listHead);
   }
 
   function prompt(pr, itemsOrOpts, maybeCommits, maybeUserText) {
@@ -2238,8 +2287,9 @@
 
   async function prDetail(panel, repo, number) {
     const still = trackPanel(panel, () => state.repo === repo && state.view === 'prs' && state.pr[repo] === number);
-    const back = h('button', { type: 'button', class: 'btn small', onclick: () => { delete state.pr[repo]; syncUrl(false); prPanel(panel); } }, '← Alle pull requests');
+    const back = h('button', { type: 'button', class: 'btn small', onclick: () => { const was = state.pr[repo]; delete state.pr[repo]; syncUrl(false); startNav(panel, `pr:${was}`); prPanel(panel); } }, '← Alle pull requests');
     panel.replaceChildren(h('div', { class: 'panelbar' }, back), h('p', { class: 'empty', text: 'Henter fra GitHub…' }));
+    navFocusLoading(panel, back);
     let pr, rolesData;
     try {
       [pr, rolesData] = await Promise.all([
@@ -2247,11 +2297,11 @@
         api(`/api/roles?repo=${encodeURIComponent(repo)}`).catch(() => ({ roles: [] })),
       ]);
     } catch (err) {
-      if (still()) panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => prDetail(panel, repo, number)));
+      if (still()) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(err.message, () => { startNav(panel); prDetail(panel, repo, number); })); navFocusDone(panel, back); }
       return;
     }
     if (!still()) return;
-    if (!pr.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(pr.reason, () => prDetail(panel, repo, number))); return; }
+    if (!pr.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(pr.reason, () => { startNav(panel); prDetail(panel, repo, number); })); navFocusDone(panel, back); return; }
     const STATE = { APPROVED: 'godkendt', CHANGES_REQUESTED: 'ændringer ønsket', COMMENTED: 'kommentar', DISMISSED: 'afvist' };
     const byTime = (a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0);
     const hasBody = (it) => !!(it.body && it.body.trim());
@@ -2446,14 +2496,14 @@
 
     updateComposer();
 
+    const prHead = h('h3', { class: 'plain' },
+      `#${pr.number} ${pr.title} `,
+      pr.draft ? chip('Kladde', 'muted') : null,
+      dec ? chip(dec[0], dec[1]) : null,
+      stateChip);
     panel.replaceChildren(...[
       h('div', { class: 'panelbar' }, back, targetCtrl.makeBar('top')),
-      h('h3', { class: 'plain' },
-        `#${pr.number} ${pr.title} `,
-        pr.draft ? chip('Kladde', 'muted') : null,
-        dec ? chip(dec[0], dec[1]) : null,
-        stateChip,
-      ),
+      prHead,
       h('p', { class: 'sub' },
         h('span', { class: 'branch', text: pr.branch }),
         pr.baseBranch ? [' → ', h('span', { class: 'branch', text: pr.baseBranch })] : null,
@@ -2471,6 +2521,7 @@
       h('h4', { class: 'subhead', text: itemCount ? `Reviews og kommentarer (${itemCount})` : 'Reviews og kommentarer' }),
       reviewsList,
     ].filter(Boolean));
+    navFocusDone(panel, prHead);
   }
 
   // ---------- terminal ----------
@@ -3161,20 +3212,22 @@
       h('tbody', {}, rows)));
   }
 
-  async function tokensPanel(panel, fresh) {
+  async function tokensPanel(panel, fresh, keepKey) {
     const still = trackPanel(panel, () => !state.repo && state.page === 'tokens');
     const bar = h('div', { class: 'panelbar' },
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Periode' },
         PERIODS.map(([id, label]) => h('button', {
-          type: 'button', class: 'btn small', 'aria-pressed': String(state.tokenPeriod === id),
-          onclick: () => { state.tokenPeriod = id; tokensPanel(panel); },
+          type: 'button', class: 'btn small', 'data-key': `tokperiod:${id}`, 'aria-pressed': String(state.tokenPeriod === id),
+          onclick: () => { state.tokenPeriod = id; tokensPanel(panel, false, `tokperiod:${id}`); },
         }, label))),
-      h('button', { type: 'button', class: 'btn small', onclick: () => tokensPanel(panel, true) }, 'Opdater'));
+      h('button', { type: 'button', class: 'btn small', 'data-key': 'tokrefresh', onclick: () => tokensPanel(panel, true, 'tokrefresh') }, 'Opdater'));
     panel.className = 'panel';
     panel.replaceChildren(bar, h('p', { class: 'empty', text: 'Samler token-regnskab…' }));
+    // Brugerens knap blev fjernet af replaceChildren: den tilsvarende nye knap får fokus (fx den valgte periode).
+    if (keepKey) refocus(keepKey);
     let data;
     try { data = await api(`/api/tokens?period=${encodeURIComponent(state.tokenPeriod)}${fresh ? '&fresh=1' : ''}`); } catch (err) {
-      if (still()) panel.replaceChildren(bar, errorBox(err.message, () => tokensPanel(panel, fresh)));
+      if (still()) { panel.replaceChildren(bar, errorBox(err.message, () => tokensPanel(panel, fresh, keepKey || 'tokrefresh'))); if (keepKey) refocus(keepKey); }
       return;
     }
     if (!still()) return;
@@ -3293,6 +3346,8 @@
     ].filter(Boolean);
     nodes.push(h('p', { class: 'hint', text: `Kilder: ${activeSources.join(' · ')}. Kun tal, modelnavn og tidsstempel læses – ingen samtaleindhold vises eller sendes videre.` }));
     panel.replaceChildren(...nodes);
+    // Efter indlæsningen bruges samme knap igen, men kun hvis fokus er tabt – ellers har brugeren selv flyttet det.
+    if (keepKey && (!document.activeElement || document.activeElement === document.body)) refocus(keepKey);
   }
 
   // ---------- command palette & genveje ----------

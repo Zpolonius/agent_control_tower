@@ -74,6 +74,7 @@ function createHarness(initialState, overrides = {}) {
       return this._text;
     }
     set textContent(v) {
+      this._dropFocusInside();
       this.children = [];
       this._text = v == null ? '' : String(v);
     }
@@ -112,14 +113,23 @@ function createHarness(initialState, overrides = {}) {
     }
 
     replaceChildren(...nodes) {
+      this._dropFocusInside();
       for (const c of this.children) if (c instanceof FakeElement) c.parentNode = null;
       this.children = [];
       this._text = '';
       this.append(...nodes);
     }
 
+    // Som i en rigtig browser: fjernes (eller flyttes) det fokuserede element eller en forælder, falder fokus til body.
+    _dropFocusInside() {
+      const active = this.ownerDocument.activeElement;
+      if (active && active !== this.ownerDocument.body && active !== this && this.contains(active)) this.ownerDocument.activeElement = this.ownerDocument.body;
+    }
+
     remove() {
       if (!this.parentNode) return;
+      const active = this.ownerDocument.activeElement;
+      if (active && this.contains(active)) this.ownerDocument.activeElement = this.ownerDocument.body;
       const idx = this.parentNode.children.indexOf(this);
       if (idx !== -1) this.parentNode.children.splice(idx, 1);
       this.parentNode = null;
