@@ -2500,18 +2500,34 @@
     return map;
   }
 
+  // Bekræftelsesknap: første klik armerer, andet klik udfører. Ingen timer –
+  // nulstilling sker ved Escape, klik udenfor eller når fokus flytter til andet element.
+  // Genopbygning (refresh) genbruger samme knap via prevArmed og må ikke nulstille den.
   function confirmButton(label, sure, cls, action, dataKey) {
     let armed = false;
-    let timer;
     const b = h('button', { type: 'button', class: `btn small ${cls}`, 'data-key': dataKey || null }, label);
-    const disarm = () => { armed = false; b.textContent = label; b.removeAttribute('data-armed'); };
+    const say = (t) => { const a = $('announce'); if (a) a.textContent = t; };
+    // Lytter på document kun mens knappen er armeret; fjernes ved disarm.
+    const onOutside = (e) => {
+      if (!b.isConnected) { disarm(); return; } // afkoblet gammel knap rydder sig selv
+      if (e.target && b.contains(e.target)) return;
+      disarm(true);
+    };
+    // cancelled = brugeren fortrød (Escape, klik udenfor, fokusskift): skærmlæseren får besked.
+    function disarm(cancelled) {
+      armed = false; b.textContent = label; b.removeAttribute('data-armed');
+      document.removeEventListener('click', onOutside);
+      if (cancelled) say(`${sure}: annulleret`);
+    }
+    b.addEventListener('keydown', (e) => { if (armed && e.key === 'Escape') disarm(true); });
+    b.addEventListener('blur', (e) => { if (armed && e.relatedTarget && e.relatedTarget !== b) disarm(true); });
     b.addEventListener('click', () => {
       if (!armed) {
         armed = true; b.textContent = sure; b.dataset.armed = '1';
-        timer = setTimeout(disarm, 4000);
+        document.addEventListener('click', onOutside);
+        say(`${sure}: tryk igen for at udføre, Escape for at fortryde`);
         return;
       }
-      clearTimeout(timer);
       disarm();
       action();
     });
