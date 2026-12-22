@@ -71,24 +71,35 @@ Første start opretter `control-tower.config.json` (filen er ikke med i git). En
 
 På smalle skærme (860 px og smallere) klapper sidepanelet sammen til én linje, mens en terminal er åben. Knappen "Vis repos" / "Skjul repos" åbner listen, og "N venter på dig" vises stadig på linjen.
 
-## Mission Control og Split-Screen
+Hvert agentkort viser kun det, der kræver handling: status og tid, agentens seneste linje (eller hurtig-godkendelse, når den venter), én dæmpet linje med model, tokens og kontekst og én primær knap. Worktree-knapper og resumé ligger i terminalvisningen af sessionen.
+
+## Find rundt og tastatur
+
+- **Kommandopalet:** Knappen *Søg / Hop til…* øverst (eller `Alt+K`, på Mac også `⌘K`) søger i repos, agenter, issues, pull requests og sider. `Alt+N` hopper til næste agent, der venter. `Ctrl+K` er fri til terminalen.
+- **Repo-headeren** har én primær knap (`Start <første agent>`, eller `Åbn terminal` uden agenter) og menuen *Mere ▾* med de øvrige agenter, `Åbn terminal` og `⑂ Worktree…`. Menuen er også med på smalle skærme i terminalvisningen.
+- **Fanebjælken** har to linjer: de faste visninger (`Overblik`, `Issues`, `Pull requests`, `Hjerne` og `Mere ▾` med `Roller`, `Rapporter` og `Skills`) og under dem repoets sessioner (og `◫ Del skærm (N)`). Sessioner, der venter på dig, har en ravgul understregning.
+- **`F6`** forlader terminalen: i en enkelt terminal til fanen, i Mission Control til cellens værktøjslinje eller venstremenuen, og i delt skærm til den aktuelle rudes titel (aldrig direkte på en godkend-knap). Piletaster og `Escape` virker i alle menuer.
+- **Bekræftelsesknapper** (`Stop` → `Bekræft stop`, `Slet worktree & branch` → `Bekræft sletning`) udløber ikke af sig selv. De nulstilles ved `Escape`, klik udenfor eller fokus et andet sted.
+- Fejl ved indlæsning vises med en **Prøv igen**-knap lige der, hvor det fejlede.
+
+## Mission Control og delt skærm
 
 - **Mission Control (`#page=mission`)**: Punktet *Mission Control* i venstremenuen viser alle aktive agenter og terminaler på tværs af repos i et live multi-terminal grid, hvor du kan skrive direkte i hver terminal, godkende hurtig-svar (`Enter` / `y` / `Esc`) og skifte mellem 1 eller 2 kolonner. Tryk `F6` for at forlade en terminal til værktøjslinjen eller venstremenuen; når der ingen aktive sessioner er, vises knappen *Gå til Overblik*.
-- **Split-fane i et repo (`◫ Split`)**: Når et repo har 2 eller flere sessioner kørende, vises fanen *◫ Split (N)*, som samler repoets egne terminaler side om side (også her forlader `F6` terminalen).
-- **Del skærm i en terminal (`◫ Del skærm`)**: Inde i enhver terminalvisning kan du i topbaren vælge en anden session til at åbne side om side (50/50 split), bytte sider (`⇄ Byt side`) eller maksimere den ene (`⤢ Kun denne`).
+- **Fanen `◫ Del skærm (N)` i et repo**: Når et repo har 2 eller flere sessioner kørende, vises fanen *◫ Del skærm (N)* på sessionslinjen, som samler repoets egne terminaler side om side (også her forlader `F6` terminalen).
+- **Del skærm i en terminal**: Inde i en terminalvisning åbner du menuen *Handlinger ▾* i topbaren og vælger `◫ Del skærm med <session>` for at åbne en anden session side om side (50/50). Under en aktiv delt skærm står `⇄ Byt side` og `✕ Luk delt skærm` direkte i topbaren, og `⤢ Kun denne` maksimerer den ene rude.
 
 ## Resumé af agentens arbejde
 
-Når en agent venter eller er færdig, viser dens kort og terminalvisning et resumé: hvor længe den kørte, nye commits, og hvilke filer der er ændret siden start. Filer du selv havde ændret, før agenten startede, markeres. Resuméet bygger kun på git og kalder ingen model, så det viser alt der er ændret i repoet i perioden – også det du selv eller en anden agent har lavet imens. Knappen "Bed om resumé" indsætter et spørgsmål hos agenten, hvis du vil have dens egen forklaring i ord.
+Terminalvisningen af en agent har panelet *Resumé: hvad er der sket siden start*. Det er lukket, til du selv åbner det (og bliver åbent for den session, så længe siden er åben), og viser: hvor længe den kørte, nye commits, og hvilke filer der er ændret siden start. Filer du selv havde ændret, før agenten startede, markeres. Resuméet bygger kun på git og kalder ingen model, så det viser alt der er ændret i repoet i perioden – også det du selv eller en anden agent har lavet imens. Menupunktet *Bed om resumé* (under *Handlinger ▾*) indsætter et spørgsmål hos agenten, hvis du vil have dens egen forklaring i ord.
 
 ## Roller og rapporter
 
-Fanen **Roller** i et repo starter en agent i en fast rolle: Fejlfinder, Security, QA-tester, UI/UX-ekspert, Issue/PO, Udvikler, Reviewer, Orkestrator eller Teknisk dokumentation. Du vælger hver gang, hvilken agent rollen skal køre i (Claude Code, Antigravity eller en anden fra din liste), og kan skrive et fokus eller en opgave med. Rollens arbejdsbeskrivelse indsættes hos agenten, så snart den er klar – du læser den og trykker Enter.
+Fanen **Roller** i et repo (under *Mere ▾* i fanebjælken) starter en agent i en fast rolle: Fejlfinder, Security, QA-tester, UI/UX-ekspert, Issue/PO, Udvikler, Reviewer, Orkestrator eller Teknisk dokumentation. Du vælger hver gang, hvilken agent rollen skal køre i (Claude Code, Antigravity eller en anden fra din liste), og kan skrive et fokus eller en opgave med. Rollens arbejdsbeskrivelse indsættes hos agenten, så snart den er klar – du læser den og trykker Enter.
 
 Rollerne er generiske: de finder selv ud af, hvordan repoet bygges og testes. Control Tower gætter teknologien (TypeScript/JavaScript, Kotlin/Android, Flutter/Dart) og giver rollen de tilhørende noter med fra `roles/stacks`.
 
 - **Gennemgangs-rollerne** (Fejlfinder, Security, QA, UI/UX) ændrer ikke din kode. De skriver én rapport i `docs/reports/ÅÅÅÅ-MM-DD-<rolle>.md`.
-- **Rapporter**-fanen viser rapporterne og deler dem op i fund. Hvert fund kan sendes til **Udvikler** (retter, tester, laver en PR og skriver en rapport tilbage) eller til **Issue/PO** (laver issues med acceptkriterie – viser dem først og opretter dem kun efter dit ja).
+- **Rapporter**-fanen (også under *Mere ▾*) viser rapporterne og deler dem op i fund. Hvert fund kan sendes til **Udvikler** (retter, tester, laver en PR og skriver en rapport tilbage) eller til **Issue/PO** (laver issues med acceptkriterie – viser dem først og opretter dem kun efter dit ja).
 - **Reviewer** henter en pull request, reviewer den mod issuets acceptkriterier og lægger – efter dit go – ét review med linjekommentarer og forslag, som kan trykkes ind, direkte på PR'en. Skriv "tjek igen", så tjekker den rettelserne, svarer på og lukker de rettede tråde og godkender, når intet blokerende er tilbage. Den bruger skillen `/loop-review` (ligger i `skills/loop-review`), som også kan bruges alene i alle projekter. Den pusher og merger aldrig.
 - **Orkestrator** tager flere issues, lægger en plan (rækkefølge, afhængigheder, loop-størrelse) og kører dem ét ad gangen gennem skillen `/dev-review-loop` med udvikler- og tester-subagenter – én PR pr. issue. Statustavlen ligger under Rapporter. Den merger aldrig selv.
 - **Teknisk dokumentation** skriver release notes ud fra merged PR'er, retter forældede docs, flytter gennemførte planer til historik og laver en PR, så hjernen passer med koden.
@@ -99,7 +110,7 @@ At en rolle "ikke ændrer kode" er en instruks til agenten, ikke noget Control T
 
 ## Issues
 
-Fanen Issues viser repoets åbne GitHub-issues (via `gh`). Åbn et issue, og send det til en kørende agent. Har repoet en skill til issues, kan du vælge den – så sendes kun `/skill-navn nummer`, og agenten henter selv issuet. Uden skill sendes titel og beskrivelse. Valget huskes pr. repo i din browser. Control Tower ændrer ikke noget på GitHub.
+Fanen Issues viser repoets åbne GitHub-issues (via `gh`). Åbn et issue, og send det til en kørende agent (vælg `Send til` og `Rolle` ved send-knappen). Har repoet en skill til issues, kan du vælge den – så sendes kun `/skill-navn nummer`, og agenten henter selv issuet. Uden skill sendes titel og beskrivelse. Valget huskes pr. repo i din browser. Control Tower ændrer ikke noget på GitHub.
 
 ## Pull requests og "Hent review"
 
@@ -114,7 +125,7 @@ Bruger du skillen `/ultimate-pr-review <PR>` (fx fra `~/.claude/skills/ultimate-
 
 ## Skills
 
-Fanen Skills i et repo viser repoets egne skills (`.claude/skills`, `.gemini/skills`, `.agents/skills` samt ældre `.claude/commands` / `.gemini/commands`) og dine personlige (`~/.claude/skills`, `~/.gemini/skills`, `~/.agents/skills`, inkl. dem der er synkroniseret fra claude.ai). Punktet Skills i menuen viser dem alle samlet. Har et repo og din personlige mappe en skill med samme navn, markeres repoets som overskygget.
+Fanen Skills i et repo (under *Mere ▾* i fanebjælken) viser repoets egne skills (`.claude/skills`, `.gemini/skills`, `.agents/skills` samt ældre `.claude/commands` / `.gemini/commands`) og dine personlige (`~/.claude/skills`, `~/.gemini/skills`, `~/.agents/skills`, inkl. dem der er synkroniseret fra claude.ai). Punktet Skills i menuen viser dem alle samlet. Har et repo og din personlige mappe en skill med samme navn, markeres repoets som overskygget.
 
 Control Tower læser kun skills. En ny skill laves ved at udfylde formularen: beskrivelsen indsættes hos en kørende agent, som skriver filen, og du trykker selv Enter. Findes navnet allerede, bedes agenten forbedre den eksisterende i stedet for at overskrive den. Når du har flere personlige skill-mapper, kan du i formularen vælge, hvilken mappe en ny personlig skill skal gemmes i.
 
@@ -209,6 +220,19 @@ Control Tower kan starte terminaler på din maskine, så adgangen er låst ned:
 
 Control Tower ændrer ikke selv noget i dine repos. Det du og agenterne gør i terminalen, gør I med dine normale rettigheder.
 
+## Til udviklere: UI-mønstre
+
+Frontenden er vanilla JS i `public/app.js` uden byggetrin. Brug de eksisterende mønstre, når du tilføjer UI:
+
+- **`menuButton({ key, label, ariaLabel, items, isOpen, setOpen, cls })`**: tilgængelig disclosure-menu (`aria-expanded`, `aria-controls`, piletaster, `Escape` giver fokus tilbage, klik udenfor og Tab lukker). `items` er `[{ key, label, onclick, attrs }]`. Åben-tilstanden ligger i `state` (`headMenuOpen`, `termMenuOpen`, `tabMoreOpen`), så en live-gentegning bevarer den, og den nulstilles ved navigation (`go()` og Tilbage/frem).
+- **Fokus ved gentegning:** Giv elementer et `data-key`, og brug `focusKey()` før og `refocus(key)` efter en gentegning. I paneler (Issues, Pull requests, Skills, Regnskab) beder brugerens eget klik om fokusflytning med `startNav(panel, itemKey)`; baggrundsopdateringer rører ikke fokus.
+- **`errorBox(message, onRetry, key)`**: fejlbesked med **Prøv igen**. Knappen deaktiveres ved klik og regner med, at visningen tegnes om; kan en fejl blive stående uden gentegning (offline), brug `offlineBox`.
+- **Tilgængelige navne** skal starte med den synlige tekst (WCAG 2.5.3), fx knap `Mere` med `aria-label="Mere handlinger"`.
+- **Touch:** under `@media (pointer: coarse)` i `public/styles.css` skal alt, der kan trykkes på, være mindst 44 px højt.
+- **Kontrast:** rammer og grafik mindst 3:1, tekst mindst 4,5:1.
+- **Tekster:** brug de samme danske ord overalt (`pull requests`, `Del skærm`, `N ændringer`, `Ingen hjerne`). `test/glossary.test.js` fejler, hvis de gamle varianter dukker op i `public/app.js` eller `public/index.html`.
+- **UI-tests** bruger den fælles fake-DOM-harness `test-fixtures/ui-harness.js` (`createHarness`), som kører `public/app.js` i `node:vm` uden browser. Den kan ikke måle layout og rulleposition, så tjek det i en browser.
+
 ## Test
 
 ```bash
@@ -220,6 +244,6 @@ npm test
 - Sessioner lever så længe Control Tower kører. Stopper du programmet (Ctrl+C), lukkes alle terminaler og agenter – også dem der ikke selv vil stoppe.
 - "Venter på dig" betyder kun, at agenten har været stille. En agent der arbejder uden at skrive noget, ser også sådan ud.
 - Markdown-visningen er enkel: understregning som kursiv, links med parenteser og indlejrede nummererede lister vises ikke korrekt.
-- Tastatur: F6 flytter fokus ud af terminalen.
+- Tastatur: F6 flytter fokus ud af terminalen (se "Find rundt og tastatur").
 - Kun git-repos direkte i rodmappen vises (ikke undermapper).
 - Udviklet og testet på Linux. Mac og Windows bruger samme kode og færdigbyggede terminal-moduler, men er ikke afprøvet endnu.
