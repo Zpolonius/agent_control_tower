@@ -111,7 +111,7 @@ At en rolle "ikke ændrer kode" er en instruks til agenten, ikke noget Control T
 
 ## Issues
 
-Fanen Issues viser repoets åbne GitHub-issues (via `gh`). Åbn et issue, og send det til en kørende agent (vælg `Send til` og `Rolle` ved send-knappen). Har repoet en skill til issues, kan du vælge den – så sendes kun `/skill-navn nummer`, og agenten henter selv issuet. Uden skill sendes titel og beskrivelse. Valget huskes pr. repo i din browser. Control Tower ændrer ikke noget på GitHub.
+Fanen Issues viser repoets åbne GitHub-issues (via `gh`). Åbn et issue, og send det til en kørende agent (vælg `Send til` og `Rolle` ved send-knappen). Har repoet en skill til issues, kan du vælge den – så sendes kun `/skill-navn nummer`, og agenten henter selv issuet. Er skillen et Claude-plugin, får Claude det fulde navn (fx `/tirsdag-issue:tirsdag-issue 123`), mens andre agenter får repoets egen udgave (`/tirsdag-issue 123`) eller, hvis den ikke findes, titel og beskrivelse. Uden skill sendes titel og beskrivelse. Valget huskes pr. repo i din browser. Control Tower ændrer ikke noget på GitHub.
 
 ## Pull requests og "Hent review"
 
@@ -126,7 +126,7 @@ Bruger du skillen `/ultimate-pr-review <PR>` (fx fra `~/.claude/skills/ultimate-
 
 ## Skills
 
-Fanen Skills i et repo (under *Mere ▾* i fanebjælken) viser repoets egne skills (`.claude/skills`, `.gemini/skills`, `.agents/skills` samt ældre `.claude/commands` / `.gemini/commands`) og dine personlige (`~/.claude/skills`, `~/.gemini/skills`, `~/.agents/skills`, inkl. dem der er synkroniseret fra claude.ai). Punktet Skills i menuen viser dem alle samlet. Har et repo og din personlige mappe en skill med samme navn, markeres repoets som overskygget.
+Fanen Skills i et repo (under *Mere ▾* i fanebjælken) viser repoets egne skills (`.claude/skills`, `.gemini/skills`, `.agents/skills` samt ældre `.claude/commands` / `.gemini/commands`) og dine personlige (`~/.claude/skills`, `~/.gemini/skills`, `~/.agents/skills`, inkl. dem der er synkroniseret fra claude.ai, samt skills i dine synkroniserede Claude-plugins i `~/.claude/plugins/synced`, som vises med deres fulde navn, `/plugin:skill`). Punktet Skills i menuen viser dem alle samlet. Har et repo og din personlige mappe en skill med samme navn, markeres repoets som overskygget.
 
 Control Tower læser kun skills. En ny skill laves ved at udfylde formularen: beskrivelsen indsættes hos en kørende agent, som skriver filen, og du trykker selv Enter. Findes navnet allerede, bedes agenten forbedre den eksisterende i stedet for at overskrive den. Når du har flere personlige skill-mapper, kan du i formularen vælge, hvilken mappe en ny personlig skill skal gemmes i.
 
@@ -213,7 +213,7 @@ Control Tower kan starte terminaler på din maskine, så adgangen er låst ned:
 - Forespørgsler fra andre websites og andre lokale porte afvises (tjek af værtsnavn og afsender), også for terminal-forbindelsen.
 - En skæv eller ødelagt forespørgsel bliver afvist og kan ikke vælte programmet.
 - Browseren kan kun vælge en agent via dens id. Selve kommandoen står i din indstillingsfil.
-- Fra din hjemmemappe læses kun `SKILL.md`-filer under skills-mappen samt token-tal, modelnavn, tidsstempel og projektsti fra `.jsonl`-logfiler i `~/.claude/projects` og `~/.gemini/antigravity-cli/brain` – aldrig nøgler eller samtaleindhold.
+- Fra din hjemmemappe læses kun `SKILL.md`-filer under skills-mappen og i dine synkroniserede Claude-plugins (hvor også pluginets navn læses i `plugin.json`) samt token-tal, modelnavn, tidsstempel og projektsti fra `.jsonl`-logfiler i `~/.claude/projects` og `~/.gemini/antigravity-cli/brain` – aldrig nøgler eller samtaleindhold.
 - Repos og hjerne-filer slås op på en liste, så stier som `../..` ikke virker, og symlinks ud af et repo vises ikke.
 - Indhold fra filer og GitHub vises som tekst og kan ikke køre kode i browseren.
 - Tekst (issue, review, skill-beskrivelse) indsættes kun hos en agent, aldrig i en almindelig terminal, og sendes først når du trykker Enter. Læs den igennem først: issues og reviews er tekst skrevet af andre. Ligger der allerede en usendt tekst hos agenten, afvises en ny, så de ikke bliver klistret sammen.
