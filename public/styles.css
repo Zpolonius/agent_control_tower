@@ -121,7 +121,7 @@ h3.plain { font: 600 17px var(--sans); text-transform: none; letter-spacing: 0; 
 .repohead { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .menu { position: relative; display: inline-block; }
-.menupanel { position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 20; min-width: 200px; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r); }
+.menupanel { position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 20; min-width: 200px; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r); max-height: min(60vh, 480px); overflow-y: auto; }
 .menupanel[hidden] { display: none; }
 .menuitem { text-align: left; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 16px; overflow-x: auto; }
@@ -197,7 +197,8 @@ input[type="checkbox"] { accent-color: var(--bring); width: 16px; height: 16px; 
 
 .panel.term { display: flex; flex-direction: column; min-height: 380px; }
 .termtitle { flex: 1; min-width: 120px; }
-.termbuttons { display: inline-flex; }
+.termbuttons { display: inline-flex; gap: 6px; }
+#termhint { margin: 6px 0 0; padding: 0 2px; font-size: 12px; }
 .termhost { flex: 1; min-height: min(300px, 45vh); background: #0b0d0f; border: 1px solid var(--line); border-radius: var(--r); padding: 8px; overflow: hidden; }
 
 .toast { position: fixed; right: 16px; bottom: 16px; max-width: min(440px, calc(100vw - 32px)); background: var(--panel2); border: 1px solid var(--bring); border-left-width: 4px; border-radius: 6px; padding: 10px 14px; opacity: 0; visibility: hidden; transform: translateY(8px); pointer-events: none; transition: opacity .15s, transform .15s, visibility 0s .15s; }
