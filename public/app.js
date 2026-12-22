@@ -1777,6 +1777,7 @@
       h('span', { class: 'cardrow' },
         showDirChip ? chip(sk.dirLabel, 'muted') : null,
         sk.source === 'synced' ? chip('Synkroniseret fra claude.ai', 'muted') : null,
+        sk.source === 'plugin' ? chip('Claude-plugin', 'muted') : null,
         sk.source === 'command' ? chip('Ældre kommando', 'muted') : null,
         sk.manualOnly ? chip('Kun når du selv kalder den', 'muted') : null,
         shadowed ? chip('Overskygges af din personlige skill', 'warn') : null)));
@@ -1810,8 +1811,9 @@
     const open = (sk, r) => { state.skill[key] = { scope: sk.scope, id: sk.id, repo: r }; startNav(panel); skillsPanel(panel, repo); };
     if (state.skill[key]) return skillDetail(panel, repo, key);
 
-    const personalNames = new Set(data.personal.filter((s) => s.source !== 'synced').map((s) => s.name));
-    const own = data.personal.filter((s) => s.source !== 'synced');
+    const own = data.personal.filter((s) => s.source !== 'synced' && s.source !== 'plugin');
+    const personalNames = new Set(own.map((s) => s.name));
+    const plugins = data.personal.filter((s) => s.source === 'plugin');
     const synced = data.personal.filter((s) => s.source === 'synced');
     const list = (items, r, empty, mark) => (items.length
       ? h('ul', { class: 'skilllist' }, items.map((sk) => skillCard(sk, r, open, mark && personalNames.has(sk.name))))
@@ -1823,6 +1825,7 @@
     }
     nodes.push(h('h3', { text: `Dine personlige – gælder alle repos (${own.length})` }), list(own, null, 'Du har ingen personlige skills endnu.'));
     if (synced.length) nodes.push(h('h3', { text: `Synkroniseret fra claude.ai (${synced.length})` }), list(synced, null, ''));
+    if (plugins.length) nodes.push(h('h3', { text: `Fra dine Claude-plugins (${plugins.length})` }), list(plugins, null, ''));
     if (!repo) {
       for (const r of data.repos) {
         nodes.push(h('div', { class: 'panelbar' }, h('h3', { text: `${r.repo} (${r.skills.length})` }),
@@ -1881,7 +1884,7 @@
     const selectedPersonalDir = () => (dirSelect ? dirSelect.value : personalDirs[0] || state.data.personalSkillsDir);
     const existingEntry = () => {
       const personal = document.querySelector('input[name="skillscope"]:checked').value === 'personal';
-      const pool = personal ? data.personal.filter((s) => s.source !== 'synced') : data.project.filter((s) => s.source === 'skill');
+      const pool = personal ? data.personal.filter((s) => s.source !== 'synced' && s.source !== 'plugin') : data.project.filter((s) => s.source === 'skill');
       const targetName = name.value.trim();
       if (!personal) return pool.find((s) => s.name === targetName) || null;
       return pool.find((s) => s.name === targetName && s.dir === selectedPersonalDir()) || pool.find((s) => s.name === targetName) || null;
@@ -2084,6 +2087,31 @@
       + 'Start med at fortælle mig kort, hvordan du forstår opgaven og hvad du vil ændre, før du går i gang.';
   }
 
+  // Claude kalder en plugin-skill /plugin:skill. Andre agenter har ikke Claudes plugins, men kan have samme skill
+  // under sit korte navn (fx i .agents/skills). Så vises den kun én gang, og navnet vælges efter modtageren.
+  function issueSkills(skills) {
+    const ok = (s) => /^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(s.name); // sikre at skrive som /kommando
+    const all = [...skills.project, ...skills.personal].filter(ok);
+    const plain = all.filter((s) => s.source !== 'plugin');
+    const plugins = all.filter((s) => s.source === 'plugin');
+    const short = (name) => name.slice(name.indexOf(':') + 1);
+    const inClaude = (name) => plain.some((s) => s.name === name && /(^|[/\\])\.claude([/\\]skills)?$/i.test(s.dir || ''));
+    const full = (name) => {
+      if (inClaude(name)) return name;
+      const hits = plugins.filter((p) => short(p.name) === name);
+      return (hits.find((p) => p.name === `${name}:${name}`) || hits[0] || { name }).name;
+    };
+    return {
+      names: [...new Set(all.map((s) => full(s.name)))],
+      full,
+      // Navnet modtageren kender skillen under – '' hvis den kun findes som Claude-plugin.
+      nameFor(name, isClaude) {
+        if (isClaude || !plugins.some((p) => p.name === name)) return name;
+        return plain.some((s) => s.name === short(name)) ? short(name) : '';
+      },
+    };
+  }
+
   async function issuesPanel(panel, fresh) {
     const repo = state.repo;
     if (state.issue[repo]) return issueDetail(panel, repo, state.issue[repo]);
@@ -2203,6 +2231,12 @@
       getRoleId: () => currentRole,
       getRoleName: () => (roleList.find((r) => r.id === currentRole) || {}).name || '',
       getTargetLabel,
+      isClaude: () => {
+        const id = currentTarget.slice(currentTarget.indexOf(':') + 1);
+        const s = currentTarget.startsWith('session:') ? running.find((x) => x.id === id) : { kind: 'agent', agentId: id };
+        const m = modelOf(s);
+        return !!m && m.key === 'claude';
+      },
       getOpts: () => ({ target: currentTarget, roleId: currentRole }),
     };
   }
@@ -2226,29 +2260,33 @@
     if (!still()) return;
     if (!issue.available) { panel.replaceChildren(h('div', { class: 'panelbar' }, back), errorBox(issue.reason, () => { startNav(panel); issueDetail(panel, repo, number); })); navFocusDone(panel, back); return; }
 
-    // Skills kan kun bruges med navne der er sikre at skrive som /kommando.
-    const names = [...new Set([...skills.project, ...skills.personal].map((s) => s.name).filter((n) => /^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(n)))];
-    const saved = savedSkill(repo);
-    const guess = skills.project.find((s) => s.source === 'skill' && /issue/i.test(s.name) && names.includes(s.name));
-    let chosen = saved !== undefined && (saved === '' || names.includes(saved)) ? saved : (guess ? guess.name : '');
+    const usable = issueSkills(skills);
+    const { names } = usable;
+    const savedRaw = savedSkill(repo);
+    const saved = savedRaw ? usable.full(savedRaw) : savedRaw;
+    const guess = skills.project.find((s) => s.source === 'skill' && /issue/i.test(s.name) && names.includes(usable.full(s.name)));
+    let chosen = saved !== undefined && (saved === '' || names.includes(saved)) ? saved : (guess ? usable.full(guess.name) : '');
     const preview = h('p', { class: 'sendpreview', 'aria-live': 'polite' });
     let targetCtrl = null;
+    const command = () => (chosen ? usable.nameFor(chosen, !!targetCtrl && targetCtrl.isClaude()) : '');
     const text = () => {
-      const roleId = targetCtrl && targetCtrl.getRoleId();
-      if (roleId) {
-        return chosen ? `${issuePrompt(issue)}\n\nBrug gerne skillen /${chosen} til opgaven.` : issuePrompt(issue);
+      const cmd = command();
+      if (targetCtrl && targetCtrl.getRoleId()) {
+        return cmd ? `${issuePrompt(issue)}\n\nBrug gerne skillen /${cmd} til opgaven.` : issuePrompt(issue);
       }
-      return chosen ? `/${chosen} ${issue.number}` : issuePrompt(issue);
+      return cmd ? `/${cmd} ${issue.number}` : issuePrompt(issue);
     };
     const show = () => {
+      const cmd = command();
       const roleName = targetCtrl && targetCtrl.getRoleName();
       const targetLbl = targetCtrl ? targetCtrl.getTargetLabel() : 'sendes til agent';
+      const missing = chosen && !cmd ? ` /${chosen} findes kun til Claude og sendes ikke med.` : '';
       if (roleName) {
-        preview.textContent = `Der sendes: Rollen »${roleName}« med issuets titel og beskrivelse${chosen ? ` (+ /${chosen})` : ''} · ${targetLbl}.`;
+        preview.textContent = `Der sendes: Rollen »${roleName}« med issuets titel og beskrivelse${cmd ? ` (+ /${cmd})` : ''} · ${targetLbl}.${missing}`;
       } else {
-        preview.textContent = chosen
-          ? `Der sendes: /${chosen} ${issue.number} · ${targetLbl}.`
-          : `Der sendes: issuets titel og beskrivelse med en kort instruktion · ${targetLbl}.`;
+        preview.textContent = cmd
+          ? `Der sendes: /${cmd} ${issue.number} · ${targetLbl}.`
+          : `Der sendes: issuets titel og beskrivelse med en kort instruktion · ${targetLbl}.${missing}`;
       }
     };
     targetCtrl = sendTargetControls(repo, rolesData && rolesData.roles, 'issue', show);

@@ -1,6 +1,7 @@
 'use strict';
 // Skills til Claude Code og Gemini/Antigravity: små instruktionsfiler (SKILL.md) som agenten kan bruge.
 // Projekt-skills ligger i repoets .claude-, .gemini- eller .agents-mappe; personlige i dine valgte skill-mapper.
+// Plugins synkroniseret fra claude.ai ligger ved siden af i ~/.claude/plugins/synced.
 // Control Tower læser dem kun. Nye skills skrives af en agent, ikke af Control Tower.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -57,7 +58,7 @@ function createSkills(config) {
     let realBase;
     try { realBase = fs.realpathSync(base); } catch { return out; }
     const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch { return []; } };
-    function add(abs, source, fallbackName) {
+    function add(abs, source, fallbackName, plugin = '') {
       if (out.length >= MAX_SKILLS) return;
       let real, st;
       try { real = fs.realpathSync(abs); st = fs.statSync(real); } catch { return; }
@@ -71,7 +72,7 @@ function createSkills(config) {
         realFile: real,
         entry: {
           id: `${idPrefix}${rel}`,
-          name: (parsed.meta.name || fallbackName).slice(0, 100),
+          name: (plugin ? `${plugin}:${fallbackName}` : parsed.meta.name || fallbackName).slice(0, 100),
           description: `${parsed.meta.description || ''}${parsed.meta.when_to_use ? ` ${parsed.meta.when_to_use}` : ''}`.trim().slice(0, 1600),
           scope, source, manualOnly: flag(parsed.meta['disable-model-invocation']), mtime: st.mtimeMs,
           dir, dirLabel,
@@ -120,6 +121,29 @@ function createSkills(config) {
     return out.sort((a, b) => a.entry.name.localeCompare(b.entry.name, 'da'));
   }
 
+  // Plugins ligger som <konto>/<plugin>/ med navnet i .claude-plugin/plugin.json. Claude kalder deres skills /plugin:skill.
+  // Samme plugin kan ligge der flere gange (design, design~g2) – så gælder den nyeste generation.
+  const pluginSkills = ({ realBase, dirs, add }) => {
+    const sub = (dir) => dirs(dir).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
+    const generation = (name) => Number((name.match(/~g(\d+)$/) || [])[1] || 1);
+    for (const account of sub(realBase)) {
+      const done = new Set();
+      const folders = sub(path.join(realBase, account)).sort((a, b) => generation(b) - generation(a));
+      for (const folder of folders) {
+        const root = path.join(realBase, account, folder);
+        let name;
+        try {
+          const manifest = fs.realpathSync(path.join(root, '.claude-plugin', 'plugin.json'));
+          if (!manifest.startsWith(realBase + path.sep)) continue;
+          name = JSON.parse(readCapped(manifest).text).name;
+        } catch { continue; }
+        if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name) || done.has(name)) continue;
+        done.add(name);
+        for (const skill of sub(path.join(root, 'skills'))) add(path.join(root, 'skills', skill, 'SKILL.md'), 'plugin', skill, name);
+      }
+    }
+  };
+
   function collectPersonal() {
     const dirsList = personalDirs();
     const seen = new Set();
@@ -132,6 +156,9 @@ function createSkills(config) {
         seen,
         out,
       });
+      if (!/[/\\]\.claude[/\\]skills$/i.test(base)) return;
+      const plugins = path.join(path.dirname(base), 'plugins', 'synced');
+      collectOne(plugins, 'personal', [pluginSkills], { idPrefix: `${idx}:plugin/`, dir: plugins, seen, out });
     });
     return out.sort((a, b) => a.entry.name.localeCompare(b.entry.name, 'da'));
   }
