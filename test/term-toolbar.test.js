@@ -125,14 +125,14 @@ test('menuen forbliver åben med samme fokuserede punkt efter en live-opdatering
   } finally { h.cleanup(); }
 });
 
-test('med aktiv split ligger Byt side og Luk split direkte i værktøjslinjen', async () => {
+test('med aktiv split ligger Byt side og Luk delt skærm direkte i værktøjslinjen', async () => {
   const h = await openTerm(state());
   try {
     menuBtn(h).click();
     byText(h, /Del skærm med Gemini/).click();
     await h.flush();
     assert.ok(direct(h).some((b) => /Byt side/.test(b.textContent)));
-    assert.ok(direct(h).some((b) => /Luk split/.test(b.textContent)));
+    assert.ok(direct(h).some((b) => /Luk delt skærm/.test(b.textContent)));
     assert.ok(!byText(h, /Del skærm med/), 'ingen del-skærm-punkter mens split er aktiv');
   } finally { h.cleanup(); }
 });
