@@ -8,7 +8,9 @@ const { createHarness, baseState } = require('../test-fixtures/ui-harness');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 
-// Fjerner kommentarlinjer (// …, /* … */-linjer, * …, <!-- … -->) så kommentarer ikke tæller som synlig tekst.
+// Fjerner hele kommentarlinjer (// …, /* … */-linjer, * …, <!-- … -->), så kommentarer ikke tæller som synlig tekst.
+// Kommentarer sidst på en kodelinje fjernes bevidst ikke (en simpel //-fjerner ville også ramme URL'er i strenge):
+// skriv derfor ikke de gamle varianter i en kommentar efter kode.
 function stripComments(src) {
   return src
     .split('\n')
@@ -27,6 +29,7 @@ const FORBIDDEN = [
   [/Luk split/, 'Luk split (brug "Luk delt skærm")'],
   [/ændret fil/, 'ændret fil (brug "N ændringer")'],
   [/Ingen docs-mappe/, 'Ingen docs-mappe (brug "Ingen hjerne")'],
+  [/\$\{[\w.]+\} ændringer/, '${n} ændringer uden plural() (giver "1 ændringer" – brug plural(n, \'ændring\', \'ændringer\'))'],
 ];
 
 test('synlig tekst i app.js og index.html indeholder ingen forbudte ordlistevarianter (#92)', () => {

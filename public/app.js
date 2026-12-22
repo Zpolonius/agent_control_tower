@@ -1619,7 +1619,7 @@
         h('span', { class: 'cardname', text: r.name }),
         h('span', { class: 'branch', text: branchText(r) }),
         h('span', { class: 'cardrow' },
-          n ? chip(`${n} ændringer`, 'warn') : chip('Rent', 'ok'),
+          n ? chip(plural(n, 'ændring', 'ændringer'), 'warn') : chip('Rent', 'ok'),
           r.ahead ? chip(`${r.ahead} ikke pushet`, 'warn') : null,
           r.behind ? chip(`${r.behind} bagud`, 'warn') : null,
           r.brainFiles ? chip(`Hjerne: ${r.brainFiles} filer`) : chip('Ingen hjerne', 'muted'),
