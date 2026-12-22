@@ -2890,6 +2890,11 @@
         return;
       }
       missionPanel(panel, repoScope);
+      // Sidste session væk: hvis fokus var i gitteret, flyt det til en synlig kontrol (#72).
+      if (lost || pendingId || saved) {
+        const fb = missionFallbackFocus(panel);
+        if (fb) fb.focus();
+      }
       return;
     }
     const nextIds = list.map((s) => s.id).join(',');
@@ -2905,10 +2910,6 @@
       }
       missionPanel(panel, repoScope, { focusFirst: false, focusTermId });
       restoreMissionControlFocus(panel, saved, list);
-      if ((lost || pendingId || (saved && saved.type === 'term')) && !list.length) {
-        const fb = missionFallbackFocus(panel);
-        if (fb) fb.focus();
-      }
       return;
     }
     const cnt = panel.querySelector('[data-missioncount]');
