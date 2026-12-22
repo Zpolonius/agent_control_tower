@@ -484,6 +484,11 @@ h2:focus { outline: none; }
   select, .picker select, .splitpicker select, .sendbox select, .rolepick select, .wtbar select {
     min-height: 44px;
   }
+  input[type="text"], input[type="search"], .palette-input, a[target="_blank"] {
+    min-height: 44px;
+  }
+  a[target="_blank"] { display: inline-flex; align-items: center; }
+  .wtcheck, .commitrow, .reviewhead label { min-width: 44px; }
   .btn, .btn.small, .sortbtn, .summarybtn, .tab, .linkbtn, select { min-width: 44px; }
   .summary { align-items: center; }
   .summarybtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
