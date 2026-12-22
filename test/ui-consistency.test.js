@@ -184,8 +184,8 @@ test('F11: stop-bekræftelse og fjern-knap har ens tekst i terminalvisning og Mi
     assert.equal(mcStop.textContent, 'Bekræft stop');
     assert.equal(mcStop.dataset.armed, '1');
 
-    // Gitter-genopbygning bevarer armeret Bekræft stop med data-key="mstop:run01"
-    h.doc.querySelector('[data-key="mission:cols"]').click();
+    // Gitter-genopbygning (uden klik udenfor) bevarer armeret Bekræft stop med data-key="mstop:run01"
+    h.doc.querySelector('[data-key="mission:cols"]').listeners.get('click')[0]();
     const mcStopAfterRebuild = h.doc.querySelector('[data-key="mstop:run01"]');
     assert.equal(mcStopAfterRebuild.textContent, 'Bekræft stop');
     assert.equal(mcStopAfterRebuild.dataset.armed, '1');
@@ -530,21 +530,8 @@ test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdate
   }
 });
 
-test('F11: armeret slet-knap ryddes rent ved 4s udløb, efter 2. klik, og hvis worktree allerede er ryddet', async () => {
+test('F11: armeret slet-knap ryddes rent ved Escape, efter 2. klik, og hvis worktree allerede er ryddet', async () => {
   const now = Date.now();
-  const realSetTimeout = globalThis.setTimeout;
-  const realClearTimeout = globalThis.clearTimeout;
-  const pending4s = [];
-  globalThis.setTimeout = (fn, ms, ...args) => {
-    const id = realSetTimeout(fn, ms, ...args);
-    if (ms === 4000) pending4s.push({ id, fn, cleared: false });
-    return id;
-  };
-  globalThis.clearTimeout = (id) => {
-    for (const t of pending4s) if (t.id === id) t.cleared = true;
-    return realClearTimeout(id);
-  };
-
   try {
     const st = baseState();
     st.sessions = [
@@ -596,17 +583,15 @@ test('F11: armeret slet-knap ryddes rent ved 4s udløb, efter 2. klik, og hvis w
     try {
       await h.flush();
 
-      // (a1) 4s timer udløber -> data-armed fjernes og genopbygning beholder ikke gammel armeret knap
+      // (a1) Escape fjerner data-armed og genopbygning beholder ikke gammel armeret knap
       const del1 = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      del1.focus();
       del1.click();
       assert.equal(del1.getAttribute('data-armed'), '1');
-      const timerEntry = pending4s.find((t) => !t.cleared);
-      assert.ok(timerEntry, '4s timer skal være registreret');
-      realClearTimeout(timerEntry.id);
-      timerEntry.fn();
+      del1.dispatchEvent(h.makeEvent('keydown', { key: 'Escape', target: del1 }));
 
       assert.equal(del1.textContent, 'Slet worktree & branch');
-      assert.equal(del1.getAttribute('data-armed'), null, 'Timeout skal fjerne data-armed');
+      assert.equal(del1.getAttribute('data-armed'), null, 'Escape skal fjerne data-armed');
       assert.equal(del1.dataset.armed, undefined);
 
       nextState.sessions[1].status = 'venter';
@@ -659,7 +644,101 @@ test('F11: armeret slet-knap ryddes rent ved 4s udløb, efter 2. klik, og hvis w
       h.cleanup();
     }
   } finally {
+    // intet at gendanne
+  }
+});
+
+test('#89: armeret bekræftelsesknap har ingen timer og nulstilles kun ved Escape, klik udenfor eller fokusskift', async () => {
+  const now = Date.now();
+  const realSetTimeout = globalThis.setTimeout;
+  const timers = [];
+  const st = baseState();
+  st.sessions = [
+    { id: 'sessA', name: 'Claude Code', kind: 'agent', agentId: 'claude', repo: 'alpha', status: 'afsluttet',
+      startedAt: now - 20000, lastOutputAt: now - 10000, endedAt: now - 9000, exitCode: 0,
+      worktree: { branch: 'feat/a', baseBranch: 'main', mode: 'new', cleaned: false } },
+    { id: 'sessB', name: 'Gemini', kind: 'agent', agentId: 'gemini', repo: 'beta', status: 'arbejder',
+      startedAt: now - 5000, lastOutputAt: now - 500, exitCode: null },
+  ];
+  const nextState = structuredClone(st);
+  const h = createHarness(st, {
+    fetch: async (url) => {
+      if (url.startsWith('/api/state')) return { ok: true, status: 200, json: async () => structuredClone(nextState), text: async () => JSON.stringify(nextState) };
+      if (url.includes('/summary')) return { ok: true, status: 200, json: async () => ({ available: false }), text: async () => '{"available":false}' };
+      if (url.includes('/worktree/cleanup')) return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '{"ok":true}' };
+      return null;
+    },
+  });
+  try {
+    await h.flush();
+    const clickListeners = () => (h.doc.listeners.get('click') || []).length;
+    const base = clickListeners();
+    const key = '[data-key="wtdelete:sessA"]';
+    const cleanups = () => h.requests.filter((r) => r.url === '/api/sessions/sessA/worktree/cleanup' && r.method === 'POST').length;
+
+    // Ingen 4s-timer, og knappen forbliver armeret
+    globalThis.setTimeout = (fn, ms, ...a) => { timers.push(ms); return realSetTimeout(fn, ms, ...a); };
+    let del = h.doc.querySelector(key);
+    del.click();
     globalThis.setTimeout = realSetTimeout;
-    globalThis.clearTimeout = realClearTimeout;
+    assert.deepEqual(timers, [], 'Ingen timer må sættes ved armering (heller ikke en kortere end 4 s)');
+    assert.equal(del.getAttribute('data-armed'), '1');
+    assert.match(h.doc.getElementById('announce').textContent, /Bekræft sletning/, 'Skærmlæser skal få besked');
+    assert.equal(del.getAttribute('data-armed'), '1', 'Knappen forbliver armeret');
+    assert.equal(del.textContent, 'Bekræft sletning');
+
+    // Refresh mens armeret: samme knap, stadig armeret, fokus bevaret, ingen ekstra lyttere
+    del.focus();
+    for (let i = 0; i < 3; i++) {
+      nextState.sessions[1].status = i % 2 ? 'arbejder' : 'venter';
+      h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+      await h.flush();
+    }
+    del = h.doc.querySelector(key);
+    assert.equal(del.getAttribute('data-armed'), '1', 'Refresh må ikke nulstille');
+    assert.equal(h.doc.activeElement, del);
+    assert.equal(clickListeners(), base + 1, 'Kun én document-lytter, uanset antal genopbygninger');
+
+    // Klik udenfor nulstiller og fjerner lytteren
+    h.doc.body.dispatchEvent(h.makeEvent('click', { target: h.doc.body }));
+    assert.equal(del.getAttribute('data-armed'), null);
+    assert.equal(del.textContent, 'Slet worktree & branch');
+    assert.equal(clickListeners(), base);
+    assert.match(h.doc.getElementById('announce').textContent, /Bekræft sletning: annulleret/, 'Skærmlæser får besked om annullering');
+
+    // Fokus til andet element nulstiller; blur uden relatedTarget (genopbygning/vindue) gør ikke
+    del.click();
+    del.dispatchEvent(h.makeEvent('blur', { target: del, bubbles: false, relatedTarget: null }));
+    assert.equal(del.getAttribute('data-armed'), '1');
+    del.dispatchEvent(h.makeEvent('blur', { target: del, bubbles: false, relatedTarget: h.doc.body }));
+    assert.equal(del.getAttribute('data-armed'), null);
+    assert.equal(clickListeners(), base);
+
+    // Escape virker kun mens armeret; andet klik udfører præcis én gang og rydder lytter
+    del.dispatchEvent(h.makeEvent('keydown', { key: 'Escape', target: del }));
+    del.click();
+    assert.equal(cleanups(), 0);
+    h.doc.getElementById('announce').textContent = '';
+    del.click();
+    await h.flush();
+    assert.equal(cleanups(), 1);
+    assert.doesNotMatch(h.doc.getElementById('announce').textContent, /annulleret/, 'Udført handling er ikke en annullering');
+    assert.equal(clickListeners(), base);
+
+    // Armeret knap der fjernes fra DOM lækker ikke: næste klik rydder den
+    nextState.sessions[0].worktree.cleaned = false;
+    h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
+    await h.flush();
+    del = h.doc.querySelector(key);
+    if (del) {
+      del.click();
+      assert.equal(clickListeners(), base + 1);
+      del.remove();
+      h.doc.body.dispatchEvent(h.makeEvent('click', { target: h.doc.body }));
+      assert.equal(clickListeners(), base, 'Afkoblet knap skal rydde sin lytter');
+    }
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    h.cleanup();
   }
 });
