@@ -643,7 +643,7 @@
     if (readToken()) { state.sig = null; state.locked = false; disconnectEvents(true); refresh(true).then(renderMain); return; }
     if (location.hash === lastHash) return;
     readRoute();
-    state.headMenuOpen = {}; state.termMenuOpen = {}; // Tilbage/frem og ændret adresse lukker repo-menuen, ligesom go() gør
+    state.headMenuOpen = {}; state.termMenuOpen = {}; state.tabMoreOpen = false; // Tilbage/frem og ændret adresse lukker menuerne, ligesom go() gør
     $('toast').className = 'toast';
     renderChrome();
     renderMain();
@@ -1167,7 +1167,7 @@
     state.page = page || 'home';
     state.view = view || 'overview';
     state.sideOpen = false;
-    state.headMenuOpen = {}; state.termMenuOpen = {};
+    state.headMenuOpen = {}; state.termMenuOpen = {}; state.tabMoreOpen = false;
     const fromSide = !!$('sidebar') && $('sidebar').contains(document.activeElement);
     syncUrl(false);
     $('toast').className = 'toast';
@@ -1242,7 +1242,7 @@
           : h('p', { class: 'alert', role: 'alert', text: 'Mappen findes ikke længere i din projektmappe (slettet eller omdøbt). Sessionerne herunder kører stadig og kan åbnes og stoppes.' })),
       repo ? h('div', { class: 'actions' }, headActions(state.repo)) : null);
     // replaceChildren gør null til teksten "null", så worktree-linjen tages kun med når den findes.
-    main.replaceChildren(...[head, repo && state.wtOpen[state.repo] ? worktreeBar(state.repo) : null, h('nav', { id: 'tabs', class: 'tabs', 'aria-label': 'Visninger i repoet' }), h('section', { id: 'panel', class: 'panel' })].filter(Boolean));
+    main.replaceChildren(...[head, repo && state.wtOpen[state.repo] ? worktreeBar(state.repo) : null, h('div', { id: 'tablayers' }, h('nav', { id: 'tabs', class: 'tabs', 'aria-label': 'Visninger i repoet' })), h('section', { id: 'panel', class: 'panel' })].filter(Boolean));
     renderTabs();
     renderPanel();
   }
@@ -1252,11 +1252,11 @@
   // punkterne har data-key, så focusKey()/refocus() finder samme punkt igen. Punkterne er altid i DOM'en (skjult når lukket).
   // items: [{ key, label, onclick, attrs }]. Ved klik lukkes menuen og fokus flyttes til menuknappen, før handlingen køres.
   const menuClosers = new Map();
-  function menuButton({ key, label, items, isOpen, setOpen, cls }) {
+  function menuButton({ key, label, items, isOpen, setOpen, cls, ariaLabel }) {
     const open = !!isOpen();
     const panelId = `menu-${key}`;
     const panel = h('div', { class: 'menupanel', id: panelId, hidden: !open });
-    const btn = h('button', { type: 'button', class: cls || 'btn', 'data-key': key, 'aria-expanded': String(open), 'aria-controls': panelId }, `${label} ▾`);
+    const btn = h('button', { type: 'button', class: cls || 'btn', 'data-key': key, 'aria-expanded': String(open), 'aria-controls': panelId, 'aria-label': ariaLabel || null }, `${label} ▾`);
     const els = items.map((it) => h('button', Object.assign({ type: 'button', class: 'btn menuitem', 'data-key': it.key, onclick: () => { close(true); it.onclick(); } }, it.attrs || {}), it.label));
     panel.append(...els);
     const wrap = h('div', { class: 'menu', 'data-menu': key }, btn, panel);
@@ -1302,7 +1302,7 @@
     const items = agents.slice(1).map((a) => ({ key: `head-agent:${a.id}`, label: `Start ${a.name}`, onclick: () => start('agent', a.id) }));
     if (first) items.push({ key: 'head-shell', label: 'Åbn terminal', onclick: () => start('shell') });
     items.push({ key: 'wt-toggle', label: '⑂ Worktree…', attrs: { 'aria-expanded': String(wtOpen) }, onclick: () => toggleWorktreeBar(repo) });
-    return [primary, menuButton({ key: 'head-menu', label: 'Mere', items, isOpen: () => state.headMenuOpen[repo], setOpen: (on) => { state.headMenuOpen[repo] = on; } })];
+    return [primary, menuButton({ key: 'head-menu', label: 'Mere', ariaLabel: 'Mere handlinger', items, isOpen: () => state.headMenuOpen[repo], setOpen: (on) => { state.headMenuOpen[repo] = on; } })];
   }
 
   // Fejl vises i værktøjslinjen med "Prøv igen"; et sent svar fra en forældet anmodning (lukket/genåbnet) ignoreres.
@@ -1409,21 +1409,49 @@
     if (!tabs) return;
     syncUrl(true);
     const exists = state.data.repos.some((r) => r.name === state.repo);
-    const list = exists ? [['overview', 'Overblik'], ['brain', 'Hjerne'], ['roles', 'Roller'], ['reports', 'Rapporter'], ['issues', 'Issues'], ['prs', 'Pull requests'], ['skills', 'Skills']] : [];
-    const nodes = list.map(([id, label]) => tabButton(id, label));
+    // Faste visninger på én linje; de sjældne ligger i "Mere", så linjen aldrig vokser når agenter starter.
+    const direct = exists ? [['overview', 'Overblik'], ['issues', 'Issues'], ['prs', 'Pull requests'], ['brain', 'Hjerne']] : [];
+    const more = exists ? [['roles', 'Roller'], ['reports', 'Rapporter'], ['skills', 'Skills']] : [];
+    const nodes = direct.map(([id, label]) => tabButton(id, label));
+    if (more.length) {
+      const cur = more.find(([id]) => id === state.view);
+      const menu = menuButton({
+        key: 'tab-more', label: cur ? `Mere: ${cur[1]}` : 'Mere', cls: 'tab', ariaLabel: cur ? `Mere: ${cur[1]} – flere visninger` : 'Mere visninger',
+        isOpen: () => !!state.tabMoreOpen, setOpen: (v) => { state.tabMoreOpen = v; },
+        items: more.map(([id, label]) => ({ key: `tab:${id}`, label, attrs: { 'aria-current': state.view === id ? 'page' : null }, onclick: () => selectTab(id, 'tab-more') })),
+      });
+      if (cur) menu.querySelector('button').setAttribute('aria-current', 'page');
+      nodes.push(menu);
+    }
     const repoSessions = sessionsFor(state.repo);
-    if (repoSessions.length >= 2) nodes.push(tabButton('grid', `◫ Split (${repoSessions.length})`));
-    for (const s of repoSessions) nodes.push(tabButton(`term:${s.id}`, s.name, [worktreeChip(s, false), sessionBadge(s)], modelChip(s)));
+    const snodes = [];
+    if (repoSessions.length >= 2) snodes.push(tabButton('grid', `◫ Split (${repoSessions.length})`));
+    for (const s of repoSessions) snodes.push(tabButton(`term:${s.id}`, s.name, [worktreeChip(s, false), sessionBadge(s)], modelChip(s), s.status === 'venter' ? 'waiting' : ''));
     const key = focusKey();
     tabs.replaceChildren(...nodes);
+    const layers = $('tablayers');
+    let snav = null;
+    if (snodes.length) {
+      snav = $('sessiontabs') || h('nav', { id: 'sessiontabs', class: 'tabs sessiontabs', 'aria-label': 'Sessioner i repoet' });
+      snav.replaceChildren(...snodes);
+    }
+    // nav#tabs flyttes aldrig; kun sessionslinjen sættes ind/fjernes, så scrollLeft og fokus overlever live-opdateringer.
+    if (layers) {
+      if (snav && !snav.isConnected) layers.append(snav);
+      else if (!snav && $('sessiontabs')) $('sessiontabs').remove();
+    }
     refocus(key);
-    const current = tabs.querySelector('[aria-current="page"]');
-    if (current && tabs.scrollWidth > tabs.clientWidth) current.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    const current = snav && snav.querySelector('[aria-current="page"]');
+    if (current && snav.scrollWidth > snav.clientWidth) current.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
-  function tabButton(id, label, extra, lead) {
+  function selectTab(id, focusTarget) {
+    state.view = id; syncUrl(false); renderTabs(); renderPanel();
+    if (id !== 'grid' && !id.startsWith('term:')) refocus(focusTarget ? focusTarget : `tab:${id}`);
+  }
+  function tabButton(id, label, extra, lead, cls) {
     return h('button', {
-      type: 'button', class: 'tab', 'data-key': `tab:${id}`, 'aria-current': state.view === id ? 'page' : null,
-      onclick: () => { state.view = id; syncUrl(false); renderTabs(); renderPanel(); if (id !== 'grid' && !id.startsWith('term:')) refocus(`tab:${id}`); },
+      type: 'button', class: cls ? `tab ${cls}` : 'tab', 'data-key': `tab:${id}`, 'aria-current': state.view === id ? 'page' : null,
+      onclick: () => selectTab(id),
     }, lead || null, label, extra);
   }
   const branchText = (r) => (r.detached ? `ingen branch – står på commit ${r.oid || '?'}` : r.branch || 'ingen branch');
