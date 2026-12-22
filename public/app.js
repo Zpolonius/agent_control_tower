@@ -61,7 +61,7 @@
     data: null, repo: null, page: 'home', view: 'overview', filter: '', offline: false, tokenPeriod: 'all',
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
     brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, sumSeq: {}, sumOpen: new Set(), notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
-    wtOpen: {}, headMenuOpen: {}, termMenuOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
+    burgerOpen: false, wtOpen: {}, headMenuOpen: {}, termMenuOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
     sideOpen: false,
   };
 
@@ -643,7 +643,7 @@
     if (readToken()) { state.sig = null; state.locked = false; disconnectEvents(true); refresh(true).then(renderMain); return; }
     if (location.hash === lastHash) return;
     readRoute();
-    state.headMenuOpen = {}; state.termMenuOpen = {}; state.tabMoreOpen = false; // Tilbage/frem og ændret adresse lukker menuerne, ligesom go() gør
+    state.headMenuOpen = {}; state.termMenuOpen = {}; state.tabMoreOpen = false; setBurger(false); // Tilbage/frem og ændret adresse lukker menuerne, ligesom go() gør
     $('toast').className = 'toast';
     renderChrome();
     renderMain();
@@ -1101,18 +1101,54 @@
   }
   if ($('sidetoggle')) $('sidetoggle').addEventListener('click', () => { state.sideOpen = !state.sideOpen; syncSideMode(); });
 
+  // ☰ Menu i topbaren: statisk disclosure i index.html (punkterne beholder deres id'er og faste lyttere, så menuButton() der
+  // genopbygger sine punkter ikke kan bruges). Samme adfærd: aria-expanded, Escape/klik udenfor lukker, piletaster, åben-tilstand i state.
+  function setBurger(on) {
+    state.burgerOpen = !!on;
+    const btn = $('burgerbtn'), panel = $('burgerpanel');
+    if (!btn || !panel) return;
+    panel.hidden = !on;
+    btn.setAttribute('aria-expanded', String(!!on));
+  }
+  function initBurger() {
+    const btn = $('burgerbtn'), panel = $('burgerpanel');
+    if (!btn || !panel) return;
+    const items = () => [...panel.querySelectorAll('button')];
+    btn.addEventListener('click', () => { if (panel.hidden) { setBurger(true); const f = items()[0]; if (f) f.focus(); } else { setBurger(false); btn.focus(); } });
+    // Navigation lukker menuen (go() nulstiller også); Beskeder/Lyd skifter kun tilstand, så menuen står åben og viser det nye valg.
+    for (const id of ['skillsnav', 'tokensnav']) if ($(id)) $(id).addEventListener('click', () => setBurger(false));
+    const wrap = btn.parentNode || btn;
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && e.target === btn) { e.preventDefault(); setBurger(true); const f = items()[0]; if (f) f.focus(); return; }
+      if (panel.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setBurger(false); btn.focus(); return; }
+      if (e.key === 'Tab') { setBurger(false); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const els = items(); const i = els.indexOf(e.target);
+      if (i === -1) return;
+      e.preventDefault();
+      els[(i + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length].focus();
+    });
+    document.addEventListener('click', (ev) => { if (!panel.hidden && !wrap.contains(ev.target)) setBurger(false); });
+  }
+
   function renderChrome() {
     const d = state.data;
     document.body.classList.toggle('offline', state.offline);
     renderSortBtn();
     syncSideMode();
     if (!d) {
-      $('root').textContent = state.locked ? 'Låst' : state.offline ? 'Ingen forbindelse' : 'Indlæser…';
+      // Tilstandsteksten bor uden for ☰-menuen, så den altid kan ses; rodstien i menuen tømmes.
+      const st = state.locked ? 'Låst' : state.offline ? 'Ingen forbindelse' : 'Indlæser…';
+      if ($('root').textContent !== st) $('root').textContent = st; // #banner annoncerer for skærmlæsere; ingen omskrivning når teksten er uændret
+      $('root').hidden = false;
+      if ($('rootpath')) { $('rootpath').textContent = ''; $('rootpath').title = ''; }
       $('summary').replaceChildren(); $('repolist').replaceChildren(); $('skipped').textContent = '';
       return;
     }
-    $('root').textContent = d.root;
-    $('root').title = d.root;
+    if ($('root').textContent !== '') $('root').textContent = '';
+    $('root').hidden = true;
+    if ($('rootpath')) { $('rootpath').textContent = d.root; $('rootpath').title = d.root; }
     const working = d.sessions.filter((s) => s.status === 'arbejder').length;
     const extWaiting = d.sessions.filter((s) => s.status === 'afventer').length;
     const quota = d.sessions.filter((s) => s.status === 'kvote').length;
@@ -1145,6 +1181,14 @@
     }
     cur($('skillsnav'), !state.repo && state.page === 'skills');
     cur($('tokensnav'), !state.repo && state.page === 'tokens');
+    // ☰-knappen viser hvilken sekundær side man er på (som "Mere: Roller"); tilgængeligt navn starter med den synlige tekst.
+    if ($('burgerbtn')) {
+      const here = !state.repo && ({ skills: 'Skills', tokens: 'Regnskab' })[state.page];
+      $('burgerbtn').textContent = here ? `☰ Menu: ${here}` : '☰ Menu';
+      if (here) { $('burgerbtn').setAttribute('aria-label', `☰ Menu: ${here} – indstillinger og flere sider`); $('burgerbtn').setAttribute('aria-current', 'page'); }
+      else { $('burgerbtn').removeAttribute('aria-label'); $('burgerbtn').removeAttribute('aria-current'); }
+      setBurger(state.burgerOpen);
+    }
     $('repolist').replaceChildren(...repos.map((r) => {
       const ss = sessionsFor(r.name).filter((s) => s.status !== 'afsluttet');
       const n = r.changed + r.untracked;
@@ -1167,7 +1211,7 @@
     state.page = page || 'home';
     state.view = view || 'overview';
     state.sideOpen = false;
-    state.headMenuOpen = {}; state.termMenuOpen = {}; state.tabMoreOpen = false;
+    state.headMenuOpen = {}; state.termMenuOpen = {}; state.tabMoreOpen = false; setBurger(false);
     const fromSide = !!$('sidebar') && $('sidebar').contains(document.activeElement);
     syncUrl(false);
     $('toast').className = 'toast';
@@ -2672,6 +2716,7 @@
           document.querySelector('.tab[aria-current="page"]'),
           firstFocusableIn(cell && cell.querySelector('.termcellbar')),
           document.querySelector('.navhome[aria-current="page"]'),
+          document.querySelector('#burgerbtn[aria-current="page"]'),
           $('missionnav'),
           $('home'),
         ].find((el) => isElementVisible(el));
@@ -2963,7 +3008,7 @@
   function missionFallbackFocus(panel) {
     return firstFocusableIn(panel)
       || [document.querySelector('.tab[aria-current="page"]'), document.querySelector('[data-key="tab:overview"]'),
-        document.querySelector('.navhome[aria-current="page"]'), $('missionnav'), $('home')]
+        document.querySelector('.navhome[aria-current="page"]'), document.querySelector('#burgerbtn[aria-current="page"]'), $('missionnav'), $('home')]
         .find((el) => isElementVisible(el)) || null;
   }
 
@@ -3846,6 +3891,7 @@
   renderPrefs();
   $('home').addEventListener('click', () => go(null));
   if ($('missionnav')) $('missionnav').addEventListener('click', () => go(null, null, 'mission'));
+  initBurger();
   $('skillsnav').addEventListener('click', () => go(null, null, 'skills'));
   $('tokensnav').addEventListener('click', () => go(null, null, 'tokens'));
   renderPaletteButton();
