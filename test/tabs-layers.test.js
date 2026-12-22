@@ -89,7 +89,7 @@ test('Mere-knappen viser den aktuelle visning, og kun den er aria-current', asyn
   } finally { h.cleanup(); }
 });
 
-test('sessionsnav findes kun når repoet har sessioner, og Split kun ved ≥2', async () => {
+test('sessionsnav findes kun når repoet har sessioner, og Del skærm kun ved ≥2', async () => {
   let h = await openRepo([]);
   try { assert.equal(sessNav(h), null); } finally { h.cleanup(); }
   h = await openRepo([sess('s1', 'Claude Code', 'arbejder')]);
@@ -100,7 +100,7 @@ test('sessionsnav findes kun når repoet har sessioner, og Split kun ved ≥2', 
   h = await openRepo([sess('s1', 'Claude Code', 'arbejder'), sess('s2', 'Gemini', 'arbejder')]);
   try {
     assert.ok(sessNav(h).querySelector('[data-key="tab:grid"]'));
-    assert.match(key(h, 'tab:grid').textContent, /Split \(2\)/);
+    assert.match(key(h, 'tab:grid').textContent, /Del skærm \(2\)/);
     assert.equal(fixedNav(h).querySelector('[data-key="tab:grid"]'), null);
   } finally { h.cleanup(); }
 });

@@ -1155,7 +1155,7 @@
       h('span', { class: 'reponame', text: r.name }),
       h('span', { class: 'repometa' },
         h('span', { class: 'branch', text: r.detached ? `commit ${r.oid || '?'}` : r.branch || 'ingen branch' }),
-        n ? h('span', { class: 'dirty', text: `${n} ændr.` }) : null),
+        n ? h('span', { class: 'dirty', text: plural(n, 'ændring', 'ændringer') }) : null),
       ss.length ? h('span', { class: 'repodots' }, ss.map(sessionBadge)) : null));
     }));
     if (!repos.length) $('repolist').append(h('li', { class: 'hint', text: f ? 'Ingen repos matcher filteret.' : 'Ingen git-repos fundet i mappen.' }));
@@ -1425,7 +1425,7 @@
     }
     const repoSessions = sessionsFor(state.repo);
     const snodes = [];
-    if (repoSessions.length >= 2) snodes.push(tabButton('grid', `◫ Split (${repoSessions.length})`));
+    if (repoSessions.length >= 2) snodes.push(tabButton('grid', `◫ Del skærm (${repoSessions.length})`));
     for (const s of repoSessions) snodes.push(tabButton(`term:${s.id}`, s.name, [worktreeChip(s, false), sessionBadge(s)], modelChip(s), s.status === 'venter' ? 'waiting' : ''));
     const key = focusKey();
     tabs.replaceChildren(...nodes);
@@ -1655,10 +1655,10 @@
       r.gitOk ? null : h('p', { class: 'alert', role: 'alert', text: 'Git-status kunne ikke læses for dette repo.' }),
       h('dl', { class: 'facts' },
         fact('Branch', h('span', { class: 'branch', text: branchText(r) })),
-        fact('Ændringer', n ? [r.changed ? plural(r.changed, 'ændret fil', 'ændrede filer') : '', r.untracked ? plural(r.untracked, 'ny', 'nye') : ''].filter(Boolean).join(', ') : 'Ingen – arbejdsmappen er ren'),
+        fact('Ændringer', n ? [r.changed ? plural(r.changed, 'ændring', 'ændringer') : '', r.untracked ? plural(r.untracked, 'ny', 'nye') : ''].filter(Boolean).join(', ') : 'Ingen – arbejdsmappen er ren'),
         fact('I forhold til GitHub', r.detached ? 'Ikke på en branch' : !r.upstream ? 'Ligger kun på din computer (ikke sendt til GitHub)' : (r.ahead || r.behind ? `${r.ahead} ikke sendt, ${r.behind} bagud` : 'Synkroniseret')),
         fact('Sidste commit', r.lastCommit ? `${r.lastCommit.subject} (${ago(r.lastCommit.time)})` : 'Ingen commits endnu'),
-        fact('Hjerne', r.brainFiles ? `${r.brainFiles} filer` : 'Ingen docs-mappe eller CLAUDE.md fundet'),
+        fact('Hjerne', r.brainFiles ? `${r.brainFiles} filer` : 'Ingen hjerne'),
         fact('Token-forbrug', repoTokenFact(r.name))),
       ss.length ? h('h3', { text: 'Terminaler' }) : null,
       ss.length ? h('ul', { class: 'slist' }, ss.map((s) => sessionRow(s, false))) : null,
@@ -2529,7 +2529,7 @@
 
     const composerBox = h('div', { class: 'composer' },
       h('div', { class: 'composerbar' },
-        h('strong', { text: 'Review-composer' }),
+        h('strong', { text: 'Review' }),
         h('div', { class: 'cardactions' }, toggleAllBtn, countText),
       ),
       h('label', { class: 'sr', for: 'prcomposer-text', text: 'Kommentarer eller instrukser til review' }),
@@ -2855,7 +2855,7 @@
         h('button', {
           type: 'button', class: 'btn small',
           onclick: () => { state.splitTerm = null; syncUrl(false); renderPanel(); },
-        }, '✕ Luk split'));
+        }, '✕ Luk delt skærm'));
     }
     return null; // Uden aktiv split ligger "Del skærm med …" i Handlinger-menuen.
   }
@@ -3565,7 +3565,7 @@
         {
           group: 'GitHub',
           title: `Pull requests i ${repoName}`,
-          sub: 'Åbn liste over åbne PRs',
+          sub: 'Åbn liste over åbne pull requests',
           keywords: `pull requests prs github ${repoName}`,
           boost,
           run: () => { delete state.pr[repoName]; go(repoName, 'prs'); },
@@ -3580,7 +3580,7 @@
       items.push({
         group: 'Repo',
         title: `Skift til ${r.name}`,
-        sub: `${branchText(r)}${n ? ` · ${n} ændr.` : ''}`,
+        sub: `${branchText(r)}${n ? ` · ${plural(n, 'ændring', 'ændringer')}` : ''}`,
         keywords: `repo skift ${r.name} ${r.branch || ''}`,
         exactKey: r.name.toLowerCase(),
         run: () => go(r.name, 'overview'),
