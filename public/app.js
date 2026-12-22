@@ -475,18 +475,15 @@
     const st = STATUS[s.status] || STATUS.afsluttet;
     const action = { venter: 'Svar agenten', fejlet: 'Se fejlen', kvote: 'Se status', faerdig: 'Se resultatet', afventer: 'Følg med', arbejder: 'Følg med', afsluttet: 'Se resultatet' }[s.status];
     const quick = quickApproveButtons(s, 'q');
-    const wtActions = worktreeCleanupButtons(s, 'wt', prevArmed);
+    // Worktree-oprydning, worktree-chip og resumé bor i detaljevisningen (terminalpanelet), ikke på kortet (#88).
     return h('li', { class: `deskcard ${st.cls}` },
       robot(s.status, false, s.role && s.role.icon, modelOf(s)),
       h('div', { class: 'deskinfo' },
         h('p', { class: 'deskname' }, modelChip(s), h('strong', { text: s.name }), withRepo ? h('span', { class: 'deskrepo', text: s.repo }) : null),
-        s.worktree ? h('p', { class: 'deskwt' }, worktreeChip(s, true)) : null,
-        h('p', { class: 'deskstatus' }, sessionBadge(s), modelEffortChip(s), h('span', { class: 'stime', 'data-time': s.id, text: timeText(s) }), contextChip(s.tokens, s.id)),
+        h('p', { class: 'deskstatus' }, sessionBadge(s), h('span', { class: 'stime', 'data-time': s.id, text: timeText(s) })),
         h('p', { class: 'bubble', 'data-line': s.id, text: bubbleText(s) }),
         quick.length ? h('div', { class: 'quickactions' }, quick) : null,
-        wtActions.length ? h('div', { class: 'quickactions' }, wtActions) : null,
-        h('p', { class: 'desktokens', 'data-tokens': s.id, title: tokBreakdown(s.tokens), text: sessionTokenLine(s.tokens) }),
-        s.status === 'arbejder' || s.status === 'afventer' ? null : h('p', { class: 'desksum', 'data-sum': s.id, text: sumLine(state.summary[s.id]) })),
+        h('p', { class: 'deskmeta' }, modelEffortChip(s), h('span', { class: 'desktokens', 'data-tokens': s.id, title: tokBreakdown(s.tokens), text: sessionTokenLine(s.tokens) }), contextChip(s.tokens, s.id))),
       h('button', { type: 'button', class: `btn ${s.status === 'venter' ? 'primary' : ''}`, 'data-key': `desk:${s.id}`,
         'aria-label': `${action}: ${s.name} i ${s.repo}`, onclick: () => go(s.repo, `term:${s.id}`) }, action));
   }

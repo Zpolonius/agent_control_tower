@@ -282,21 +282,23 @@ test('F11: worktree-oprydning på agentkort og i terminalvisning har ens knapper
   try {
     await h.flush();
 
-    // 1. Kørende og allerede ryddet worktree må ikke vise oprydningsknapper på kortet
-    assert.equal(h.doc.querySelector('[data-key="wtclean:wt_live"]'), null);
-    assert.equal(h.doc.querySelector('[data-key="wtdelete:wt_live"]'), null);
-    assert.equal(h.doc.querySelector('[data-key="wtclean:wt_cleaned"]'), null);
-    assert.equal(h.doc.querySelector('[data-key="wtdelete:wt_cleaned"]'), null);
+    // 1. Arbejdspladskortet viser aldrig worktree-oprydning (#88) – hverken for kørende, ryddede eller afsluttede worktrees
+    for (const id of ['wt_live', 'wt_cleaned', 'wt_done_card', 'wt_done_term']) {
+      for (const k of ['wtmerge', 'wtclean', 'wtdelete']) {
+        assert.equal(h.doc.querySelector(`[data-key="${k}:${id}"]`), null, `${k}:${id} må ikke ligge på kortet`);
+      }
+    }
 
-    // 2. Afsluttet worktree på agentkort: samme 3 knapper som i terminalvisning
-    const cardKeep = h.doc.querySelector('[data-key="wtclean:wt_done_card"]');
-    const cardDel = h.doc.querySelector('[data-key="wtdelete:wt_done_card"]');
-    assert.ok(cardKeep, 'Kort skal have "Fjern worktree (behold branch)"');
+    // 2. Afsluttet worktree i detaljevisningen: 2-trins bekræftelse på "Slet worktree & branch"
+    h.doc.querySelector('[data-key="desk:wt_done_card"]').click();
+    await h.flush();
+    const cardKeep = h.doc.querySelector('[data-key="termwtclean:wt_done_card"]');
+    const cardDel = h.doc.querySelector('[data-key="termwtdelete:wt_done_card"]');
+    assert.ok(cardKeep, 'Detaljevisning skal have "Fjern worktree (behold branch)"');
     assert.equal(cardKeep.textContent, 'Fjern worktree (behold branch)');
-    assert.ok(cardDel, 'Kort skal have "Slet worktree & branch"');
+    assert.ok(cardDel, 'Detaljevisning skal have "Slet worktree & branch"');
     assert.equal(cardDel.textContent, 'Slet worktree & branch');
 
-    // 2-trins bekræftelse på kortets "Slet worktree & branch"
     cardDel.click();
     assert.notEqual(cardDel.textContent, 'Slet worktree & branch', 'Første klik må ikke slette straks, skal kræve bekræftelse');
     assert.equal(h.requests.filter((r) => r.url.endsWith('/worktree/cleanup')).length, 0, 'Første klik må ikke sende cleanup-request');
@@ -307,8 +309,12 @@ test('F11: worktree-oprydning på agentkort og i terminalvisning har ens knapper
     assert.ok(cardDelReq, 'Andet klik skal sende cleanup-request');
     assert.deepEqual(cardDelReq.body, { merge: false, deleteBranch: true, force: true });
 
-    // Test "Fjern worktree (behold branch)" på agentkort (wt_done_term)
-    const cardKeep2 = h.doc.querySelector('[data-key="wtclean:wt_done_term"]');
+    // "Fjern worktree (behold branch)" på en anden session (wt_done_term)
+    h.doc.getElementById('home').click();
+    await h.flush();
+    h.doc.querySelector('[data-key="desk:wt_done_term"]').click();
+    await h.flush();
+    const cardKeep2 = h.doc.querySelector('[data-key="termwtclean:wt_done_term"]');
     assert.equal(cardKeep2.textContent, 'Fjern worktree (behold branch)');
     cardKeep2.click();
     await h.flush();
@@ -317,6 +323,8 @@ test('F11: worktree-oprydning på agentkort og i terminalvisning har ens knapper
     assert.deepEqual(cardKeepReq.body, { merge: false, deleteBranch: false });
 
     // 3. Kørende og allerede ryddet session i terminalvisning må ikke vise worktree-oprydning
+    h.doc.getElementById('home').click();
+    await h.flush();
     h.doc.querySelector('[data-key="desk:wt_live"]').click();
     await h.flush();
     assert.equal(h.doc.querySelector('[data-key="termwtclean:wt_live"]'), null);
@@ -332,7 +340,7 @@ test('F11: worktree-oprydning på agentkort og i terminalvisning har ens knapper
   }
 });
 
-test('F11: terminalvisning og agentkort deler samme sæt worktree-knapper og bekræftelsestekst', async () => {
+test('F11: worktree-knapper og bekræftelsestekst findes kun i detaljevisningen, ikke på agentkortet', async () => {
   const now = Date.now();
   const st = baseState();
   st.sessions = [
@@ -366,22 +374,18 @@ test('F11: terminalvisning og agentkort deler samme sæt worktree-knapper og bek
   try {
     await h.flush();
     const cardBtns = ['wtmerge:wt_both', 'wtclean:wt_both', 'wtdelete:wt_both'].map((k) => h.doc.querySelector(`[data-key="${k}"]`));
-    assert.ok(cardBtns.every(Boolean), 'Agentkort skal have alle 3 worktree-knapper');
-    const cardLabels = cardBtns.map((b) => b.textContent);
+    assert.ok(cardBtns.every((b) => b === null), 'Agentkortet må ikke have worktree-knapper (#88)');
 
     h.doc.querySelector('[data-key="desk:wt_both"]').click();
     await h.flush();
     const termBtns = ['termwtmerge:wt_both', 'termwtclean:wt_both', 'termwtdelete:wt_both'].map((k) => h.doc.querySelector(`[data-key="${k}"]`));
     assert.ok(termBtns.every(Boolean), 'Terminalvisning skal have alle 3 worktree-knapper');
     const termLabels = termBtns.map((b) => b.textContent);
-
-    assert.deepEqual(cardLabels, termLabels);
-    assert.deepEqual(cardLabels, ['Merge & ryd op', 'Fjern worktree (behold branch)', 'Slet worktree & branch']);
+    assert.deepEqual(termLabels, ['Merge & ryd op', 'Fjern worktree (behold branch)', 'Slet worktree & branch']);
 
     // Bekræftelsestekst er også ens ved første klik på slet
     termBtns[2].click();
-    const termSure = termBtns[2].textContent;
-    assert.equal(termSure, 'Bekræft sletning');
+    assert.equal(termBtns[2].textContent, 'Bekræft sletning');
     termBtns[2].click();
     await h.flush();
     const req = h.requests.find((r) => r.url === '/api/sessions/wt_both/worktree/cleanup');
@@ -391,7 +395,7 @@ test('F11: terminalvisning og agentkort deler samme sæt worktree-knapper og bek
   }
 });
 
-test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdatering i Overblik og repo-overblik', async () => {
+test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdatering i detaljevisningen (åbnet fra Overblik og fra repo-fanen)', async () => {
   const now = Date.now();
   const makeState = () => {
     const st = baseState();
@@ -445,7 +449,11 @@ test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdate
     });
     try {
       await h.flush();
-      const delBtn = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      // Kortene på Overblik får stadig prevArmed, men viser ikke længere worktree-knapper (#88)
+      assert.equal(h.doc.querySelector('[data-key="wtdelete:sessA"]'), null);
+      h.doc.querySelector('[data-key="desk:sessA"]').click();
+      await h.flush();
+      const delBtn = h.doc.querySelector('[data-key="termwtdelete:sessA"]');
       assert.ok(delBtn);
       delBtn.focus();
       delBtn.click();
@@ -453,13 +461,15 @@ test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdate
       assert.equal(delBtn.getAttribute('data-armed'), '1');
       assert.equal(h.doc.activeElement, delBtn);
 
-      // Agent B ændrer status -> renderLive() genopbygger #main med dashboard()
+      // Agent B ændrer status -> renderLive() kører. Terminalvisningens knapper genopbygges ikke (updateTermButtons
+      // springer over, når hverken kørsel eller worktree-tilstand ændrer sig), så den armerede knap er præcis samme element.
       nextState.sessions[1].status = 'venter';
       h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
       await h.flush();
 
-      const delAfter = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      const delAfter = h.doc.querySelector('[data-key="termwtdelete:sessA"]');
       assert.ok(delAfter, 'Slet-knap skal stadig findes efter genopbygning');
+      assert.ok(delAfter === delBtn, 'Samme knap-element – ikke genopbygget');
       assert.equal(delAfter.textContent, 'Bekræft sletning');
       assert.equal(delAfter.getAttribute('data-armed'), '1');
       assert.equal(h.doc.activeElement, delAfter, 'Fokus skal forblive på den armerede knap');
@@ -498,8 +508,11 @@ test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdate
       await h.flush();
       h.doc.querySelector('[data-key="card:alpha"]').click();
       await h.flush();
+      assert.equal(h.doc.getElementById('panel').querySelector('[data-key="wtdelete:sessA"]'), null, 'repo-overblikkets kort har ingen worktree-knapper (#88)');
+      h.doc.querySelector('[data-key="tab:term:sessA"]').click();
+      await h.flush();
 
-      const delBtn = h.doc.getElementById('panel').querySelector('[data-key="wtdelete:sessA"]');
+      const delBtn = h.doc.getElementById('panel').querySelector('[data-key="termwtdelete:sessA"]');
       assert.ok(delBtn);
       delBtn.focus();
       delBtn.click();
@@ -507,13 +520,15 @@ test('F11: armeret "Bekræft sletning" bevares og beholder fokus ved live-opdate
       assert.equal(delBtn.getAttribute('data-armed'), '1');
       assert.equal(h.doc.activeElement, delBtn);
 
-      // Agent B i andet repo ændrer status -> renderLive() genopbygger #panel med repoOverview()
+      // Agent B i andet repo ændrer status -> renderLive() kører. Terminalvisningens knapper genopbygges ikke, så den
+      // armerede knap skal være præcis samme element.
       nextState.sessions[1].status = 'venter';
       h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
       await h.flush();
 
-      const delAfter = h.doc.getElementById('panel').querySelector('[data-key="wtdelete:sessA"]');
+      const delAfter = h.doc.getElementById('panel').querySelector('[data-key="termwtdelete:sessA"]');
       assert.ok(delAfter, 'Slet-knap i repo-overblik skal stadig findes efter genopbygning');
+      assert.ok(delAfter === delBtn, 'Samme knap-element – ikke genopbygget');
       assert.equal(delAfter.textContent, 'Bekræft sletning');
       assert.equal(delAfter.getAttribute('data-armed'), '1');
       assert.equal(h.doc.activeElement, delAfter, 'Fokus skal forblive på den armerede knap i repo-overblik');
@@ -582,9 +597,11 @@ test('F11: armeret slet-knap ryddes rent ved Escape, efter 2. klik, og hvis work
     });
     try {
       await h.flush();
+      h.doc.querySelector('[data-key="desk:sessA"]').click();
+      await h.flush();
 
       // (a1) Escape fjerner data-armed og genopbygning beholder ikke gammel armeret knap
-      const del1 = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      const del1 = h.doc.querySelector('[data-key="termwtdelete:sessA"]');
       del1.focus();
       del1.click();
       assert.equal(del1.getAttribute('data-armed'), '1');
@@ -597,7 +614,7 @@ test('F11: armeret slet-knap ryddes rent ved Escape, efter 2. klik, og hvis work
       nextState.sessions[1].status = 'venter';
       h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
       await h.flush();
-      const delAfterTimeout = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      const delAfterTimeout = h.doc.querySelector('[data-key="termwtdelete:sessA"]');
       assert.equal(delAfterTimeout.textContent, 'Slet worktree & branch');
       assert.equal(delAfterTimeout.getAttribute('data-armed'), null);
 
@@ -629,7 +646,7 @@ test('F11: armeret slet-knap ryddes rent ved Escape, efter 2. klik, og hvis work
       nextState.sessions[1].status = 'arbejder';
       h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
       await h.flush();
-      const delAfterFailRebuild = h.doc.querySelector('[data-key="wtdelete:sessA"]');
+      const delAfterFailRebuild = h.doc.querySelector('[data-key="termwtdelete:sessA"]');
       assert.equal(delAfterFailRebuild.textContent, 'Slet worktree & branch');
       assert.equal(delAfterFailRebuild.getAttribute('data-armed'), null);
 
@@ -639,7 +656,7 @@ test('F11: armeret slet-knap ryddes rent ved Escape, efter 2. klik, og hvis work
       nextState.sessions[0].worktree.cleaned = true;
       h.doc.dispatchEvent(h.makeEvent('visibilitychange'));
       await h.flush();
-      assert.equal(h.doc.querySelector('[data-key="wtdelete:sessA"]'), null, 'Ryddet worktree må ikke bære armeret knap over');
+      assert.equal(h.doc.querySelector('[data-key="termwtdelete:sessA"]'), null, 'Ryddet worktree må ikke bære armeret knap over');
     } finally {
       h.cleanup();
     }
@@ -671,9 +688,11 @@ test('#89: armeret bekræftelsesknap har ingen timer og nulstilles kun ved Escap
   });
   try {
     await h.flush();
+    h.doc.querySelector('[data-key="desk:sessA"]').click();
+    await h.flush();
     const clickListeners = () => (h.doc.listeners.get('click') || []).length;
     const base = clickListeners();
-    const key = '[data-key="wtdelete:sessA"]';
+    const key = '[data-key="termwtdelete:sessA"]';
     const cleanups = () => h.requests.filter((r) => r.url === '/api/sessions/sessA/worktree/cleanup' && r.method === 'POST').length;
 
     // Ingen 4s-timer, og knappen forbliver armeret

@@ -135,6 +135,15 @@ function createHarness(initialState, overrides = {}) {
       this.parentNode = null;
     }
 
+    replaceWith(node) {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx === -1) return;
+      this.parentNode.children.splice(idx, 1, node);
+      node.parentNode = this.parentNode;
+      this.parentNode = null;
+    }
+
     contains(node) {
       let cur = node;
       while (cur) {

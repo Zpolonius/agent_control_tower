@@ -383,18 +383,24 @@ test('UI viser worktree-branch på både sessionskort og sessionsfane, og tillad
   try {
     await h.flush();
 
-    // 1. Sessionskort på dashboard viser worktree-branch og oprydningsknapper
+    // 1. Sessionskortet på dashboard er forenklet (#88): ingen worktree-branch eller oprydningsknapper på kortet
     const card = h.doc.querySelector('.deskcard');
     assert.ok(card, 'deskcard skal vises');
-    assert.match(card.textContent, /feat\/parallel-ui/, 'sessionskortet skal vise worktree-branchen');
+    assert.doesNotMatch(card.textContent, /feat\/parallel-ui/, 'sessionskortet viser ikke længere worktree-branchen');
+    assert.equal(h.doc.querySelector(`[data-key="wtclean:${sessId}"]`), null, 'ingen oprydningsknap på kortet');
 
-    // Klik på "Fjern worktree" mens dirtyOnce=true -> skal vise "Tving fjernelse"
-    const cleanBtn = h.doc.querySelector(`[data-key="wtclean:${sessId}"]`);
-    assert.ok(cleanBtn, 'Fjern worktree-knap skal vises på afsluttet worktree-kort');
+    // Detaljevisningen viser branchen og oprydningsknapperne. "Fjern worktree" mens dirtyOnce=true -> "Tving fjernelse"
+    h.doc.querySelector(`[data-key="desk:${sessId}"]`).click();
+    await h.flush();
+    assert.match(h.doc.querySelector('.termtitle').textContent, /feat\/parallel-ui/, 'detaljevisningen skal vise worktree-branchen');
+    const cleanBtn = h.doc.querySelector(`[data-key="termwtclean:${sessId}"]`);
+    assert.ok(cleanBtn, 'Fjern worktree-knap skal vises på afsluttet worktree i detaljevisningen');
     cleanBtn.click();
     await h.flush();
-    const forceBtn = h.doc.querySelector(`[data-key="wtforce:${sessId}"]`);
+    const forceBtn = h.doc.querySelector(`[data-key="termwtforce:${sessId}"]`);
     assert.ok(forceBtn, 'Tving fjernelse-knap skal vises efter dirty-afvisning');
+    h.doc.getElementById('home').click();
+    await h.flush();
 
     // Klik ind på repoet alpha -> sessionsfanen skal vise worktree-branch
     const openAlpha = h.doc.querySelector('[data-key="card:alpha"]');
@@ -482,7 +488,13 @@ test('QA UI: XSS-sikker gengivelse af branchnavne uden innerHTML', async () => {
     await h.flush();
     assert.equal(h.doc.querySelectorAll('img').length, 0);
     assert.equal(h.doc.querySelectorAll('script').length, 0);
-    assert.ok(h.doc.querySelector('.deskcard').textContent.includes(evilBranch));
+    assert.doesNotMatch(h.doc.querySelector('.deskcard').textContent, /onerror/, 'kortet viser ikke worktree-branchen (#88)');
+    h.doc.querySelector(`[data-key="desk:${sessId}"]`).click();
+    await h.flush();
+    assert.ok(h.doc.querySelector('.termtitle').textContent.includes(evilBranch), 'detaljevisningens worktree-chip viser branchen som ren tekst');
+    assert.equal(h.doc.querySelectorAll('img').length, 0);
+    h.doc.getElementById('home').click();
+    await h.flush();
     h.doc.querySelector('[data-key="card:alpha"]').click();
     await h.flush();
     assert.ok(h.doc.querySelector(`[data-key="tab:term:${sessId}"]`).textContent.includes(evilBranch));
