@@ -2580,7 +2580,13 @@
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type === 'keydown' && ev.key === 'F6') {
         const cell = host.closest && host.closest('.termcell');
+        // I split-skærm lander F6 på rudens egen titel (navn og status), ikke på fanen. Bevidst ikke på første
+        // knap: det kan være "Godkend", og F6 + Enter må ikke kunne godkende ved et uheld. Tab fører videre til knapperne.
+        const pane = host.closest && host.closest('.termpane');
+        const paneTitle = pane && pane.querySelector('.termpanetitle');
+        if (paneTitle && !paneTitle.hasAttribute('tabindex')) paneTitle.tabIndex = -1;
         const target = [
+          paneTitle,
           document.querySelector('.tab[aria-current="page"]'),
           firstFocusableIn(cell && cell.querySelector('.termcellbar')),
           document.querySelector('.navhome[aria-current="page"]'),

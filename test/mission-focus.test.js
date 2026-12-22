@@ -541,3 +541,61 @@ test('Mission Control viser F6-hint, genopbygger ikke uændrede hurtig-knapper o
     h.cleanup();
   }
 });
+
+// Issue #90: F6 i split-skærm skal lande i den pågældende panes egen .termpanebar, ikke på aktiv fane.
+function paneTerm(h, id) {
+  const pane = h.doc.querySelector(`.termpane[data-pane="${id}"]`);
+  assert.ok(pane, `split-pane for ${id} skal findes`);
+  const host = pane.querySelector('.termhost');
+  assert.ok(host, `termhost i split-pane for ${id} skal findes`);
+  const term = h.terminalInstances.find((t) => t.openedHost && host.contains(t.openedHost));
+  assert.ok(term, `terminal for ${id} i split-pane skal findes`);
+  return term;
+}
+
+test('F6 i split-skærm fokuserer den pågældende rudes titel (venstre og højre) og aldrig en godkend-knap', async () => {
+  const now = Date.now();
+  const h = createHarness(makeState([
+    { id: 'a1a1', name: 'Claude Code', kind: 'agent', agentId: 'claude', repo: 'alpha', status: 'venter', needsApproval: true, approvalKey: 'ctrl-k', startedAt: now - 5000, lastOutputAt: now - 500, exitCode: null },
+    { id: 'b2b2', name: 'Gemini', kind: 'agent', agentId: 'gemini', repo: 'alpha', status: 'venter', needsApproval: true, approvalKey: 'ctrl-k', startedAt: now - 4000, lastOutputAt: now - 2000, exitCode: null },
+  ]));
+  try {
+    await h.flush();
+    h.doc.querySelector('[data-key="repo:alpha"]').click();
+    h.location.hash = '#repo=alpha&view=term:a1a1&split=b2b2';
+    h.win.listeners.get('hashchange').forEach((fn) => fn({}));
+    await h.flush();
+    assert.equal(h.doc.querySelectorAll('.termpane').length, 2, 'split skal vise to paneler');
+    const tab = h.doc.querySelector('.tab[aria-current="page"]');
+    assert.ok(tab, 'aktiv fane skal findes i split-visningen');
+
+    for (const id of ['a1a1', 'b2b2']) {
+      const term = paneTerm(h, id);
+      const bar = h.doc.querySelector(`.termpane[data-pane="${id}"]`).querySelector('.termpanebar');
+      const title = bar.querySelector('.termpanetitle');
+      assert.ok(title && isVisibleForTest(title), `rudetitel for ${id} skal findes`);
+      assert.ok(bar.querySelector(`[data-key="pqctrlk:${id}"]`), `forudsætning: ${id} har en Godkend-knap i baren`);
+      term.focus();
+      assertActive(h, term.textarea, `terminal ${id} skal have fokus før F6`);
+      assert.equal(term.customKeyHandler(h.makeEvent('keydown', { key: 'F6' })), false);
+      assertActive(h, title, `F6 fra split-pane ${id} skal fokusere rudens titel`);
+      assert.equal(title.tabIndex, -1, 'titlen kan få fokus, men er ikke et Tab-stop');
+      assert.ok(!/^(pq)/.test(h.doc.activeElement.getAttribute('data-key') || ''), 'F6 må aldrig lande på en godkend/afvis-knap');
+      assert.ok(h.doc.activeElement !== tab, `F6 fra split-pane ${id} må ikke gå til aktiv fane`);
+    }
+
+    // Fallback: er rudens titel skjult, falder F6 tilbage til aktiv fane
+    const leftPane = h.doc.querySelector('.termpane[data-pane="a1a1"]');
+    leftPane.querySelector('.termpanetitle').hidden = true;
+    const leftTerm = paneTerm(h, 'a1a1');
+    leftTerm.focus();
+    assert.equal(leftTerm.customKeyHandler(h.makeEvent('keydown', { key: 'F6' })), false);
+    assertActive(h, tab, 'uden synlig rudetitel skal F6 falde tilbage til aktiv fane');
+  } finally {
+    h.cleanup();
+  }
+});
+
+function isVisibleForTest(el) {
+  return !el.hidden && !(el.closest && el.closest('[hidden]'));
+}
