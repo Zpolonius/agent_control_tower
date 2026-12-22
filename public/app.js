@@ -61,7 +61,7 @@
     data: null, repo: null, page: 'home', view: 'overview', filter: '', offline: false, tokenPeriod: 'all',
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
     brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, sumSeq: {}, sumOpen: new Set(), notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
-    wtOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
+    wtOpen: {}, headMenuOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
     sideOpen: false,
   };
 
@@ -643,6 +643,7 @@
     if (readToken()) { state.sig = null; state.locked = false; disconnectEvents(true); refresh(true).then(renderMain); return; }
     if (location.hash === lastHash) return;
     readRoute();
+    state.headMenuOpen = {}; // Tilbage/frem og ændret adresse lukker repo-menuen, ligesom go() gør
     $('toast').className = 'toast';
     renderChrome();
     renderMain();
@@ -1166,6 +1167,7 @@
     state.page = page || 'home';
     state.view = view || 'overview';
     state.sideOpen = false;
+    state.headMenuOpen = {};
     const fromSide = !!$('sidebar') && $('sidebar').contains(document.activeElement);
     syncUrl(false);
     $('toast').className = 'toast';
@@ -1238,26 +1240,81 @@
         repo ? h('p', { class: 'sub' }, h('span', { class: 'branch', text: branchText(repo) }),
           repo.lastCommit ? ` · sidste commit ${ago(repo.lastCommit.time)}` : '')
           : h('p', { class: 'alert', role: 'alert', text: 'Mappen findes ikke længere i din projektmappe (slettet eller omdøbt). Sessionerne herunder kører stadig og kan åbnes og stoppes.' })),
-      repo ? h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn', onclick: () => start('shell') }, 'Åbn terminal'),
-        h('button', { type: 'button', class: 'btn', 'data-key': 'wt-toggle', 'aria-expanded': String(!!state.wtOpen[state.repo]), onclick: () => toggleWorktreeBar(state.repo) }, '⑂ Worktree…'),
-        // Kun den første agent er fremhævet, så der er én tydelig "start"-knap.
-        state.data.agents.map((a, i) => h('button', { type: 'button', class: `btn${i === 0 ? ' primary' : ''}`, onclick: () => start('agent', a.id) }, `Start ${a.name}`))) : null);
+      repo ? h('div', { class: 'actions' }, headActions(state.repo)) : null);
     // replaceChildren gør null til teksten "null", så worktree-linjen tages kun med når den findes.
     main.replaceChildren(...[head, repo && state.wtOpen[state.repo] ? worktreeBar(state.repo) : null, h('nav', { id: 'tabs', class: 'tabs', 'aria-label': 'Visninger i repoet' }), h('section', { id: 'panel', class: 'panel' })].filter(Boolean));
     renderTabs();
     renderPanel();
   }
 
+  // Genbrugelig menuknap (disclosure): knap med aria-expanded/aria-controls + liste af knapper.
+  // Åben-tilstanden ligger i state (isOpen/setOpen), så en genopbygning af visningen (live-opdatering) bevarer den;
+  // punkterne har data-key, så focusKey()/refocus() finder samme punkt igen. Punkterne er altid i DOM'en (skjult når lukket).
+  // items: [{ key, label, onclick, attrs }]. Ved klik lukkes menuen og fokus flyttes til menuknappen, før handlingen køres.
+  const menuClosers = new Map();
+  function menuButton({ key, label, items, isOpen, setOpen, cls }) {
+    const open = !!isOpen();
+    const panelId = `menu-${key}`;
+    const panel = h('div', { class: 'menupanel', id: panelId, hidden: !open });
+    const btn = h('button', { type: 'button', class: cls || 'btn', 'data-key': key, 'aria-expanded': String(open), 'aria-controls': panelId }, `${label} ▾`);
+    const els = items.map((it) => h('button', Object.assign({ type: 'button', class: 'btn menuitem', 'data-key': it.key, onclick: () => { close(true); it.onclick(); } }, it.attrs || {}), it.label));
+    panel.append(...els);
+    const wrap = h('div', { class: 'menu', 'data-menu': key }, btn, panel);
+    function show(on) {
+      setOpen(on);
+      panel.hidden = !on;
+      btn.setAttribute('aria-expanded', String(on));
+    }
+    function close(focusBtn) { show(false); if (focusBtn) btn.focus(); }
+    menuClosers.set(key, () => close(false));
+    btn.addEventListener('click', () => {
+      if (panel.hidden) { show(true); if (els[0]) els[0].focus(); } else close(true);
+    });
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && e.target === btn) { e.preventDefault(); if (panel.hidden) show(true); if (els[0]) els[0].focus(); return; }
+      if (panel.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      if (e.key === 'Tab') { close(false); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const i = els.indexOf(e.target);
+      if (i === -1) return;
+      e.preventDefault();
+      els[(i + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length].focus();
+    });
+    return wrap;
+  }
+  // Klik udenfor en åben menu lukker den (menuer findes via data-menu i den aktuelle DOM).
+  document.addEventListener('click', (ev) => {
+    for (const w of document.querySelectorAll('[data-menu]')) {
+      const btn = w.querySelector('button');
+      if (btn && btn.getAttribute('aria-expanded') === 'true' && !w.contains(ev.target)) { const c = menuClosers.get(w.getAttribute('data-menu')); if (c) c(); }
+    }
+  });
+
+  // Repo-headeren: én primær startknap (første agent, ellers terminal) og resten samlet i "Mere".
+  function headActions(repo) {
+    const agents = state.data.agents;
+    const first = agents[0];
+    const wtOpen = !!state.wtOpen[repo];
+    const primary = first
+      ? h('button', { type: 'button', class: 'btn primary', onclick: () => start('agent', first.id) }, `Start ${first.name}`)
+      : h('button', { type: 'button', class: 'btn primary', onclick: () => start('shell') }, 'Åbn terminal');
+    const items = agents.slice(1).map((a) => ({ key: `head-agent:${a.id}`, label: `Start ${a.name}`, onclick: () => start('agent', a.id) }));
+    if (first) items.push({ key: 'head-shell', label: 'Åbn terminal', onclick: () => start('shell') });
+    items.push({ key: 'wt-toggle', label: '⑂ Worktree…', attrs: { 'aria-expanded': String(wtOpen) }, onclick: () => toggleWorktreeBar(repo) });
+    return [primary, menuButton({ key: 'head-menu', label: 'Mere', items, isOpen: () => state.headMenuOpen[repo], setOpen: (on) => { state.headMenuOpen[repo] = on; } })];
+  }
+
   // Fejl vises i værktøjslinjen med "Prøv igen"; et sent svar fra en forældet anmodning (lukket/genåbnet) ignoreres.
   function loadWorktrees(repo, userRetry) {
     const seq = (state.wtSeq[repo] || 0) + 1;
     state.wtSeq[repo] = seq;
+    const at = document.activeElement;
     const done = () => {
       if (state.repo !== repo || !state.wtOpen[repo]) return;
       const key = focusKey();
       const ae = document.activeElement;
-      const lost = userRetry && (!ae || ae === document.body || !ae.isConnected || ae.hasAttribute('disabled'));
+      const lost = userRetry && (!ae || ae === document.body || !ae.isConnected || ae.hasAttribute('disabled') || ae === at);
       renderMain();
       if (lost) refocus(state.wtErr[repo] ? 'wt-retry' : 'wtmode'); else refocus(key);
     };
