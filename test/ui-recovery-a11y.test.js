@@ -674,3 +674,41 @@ test('F10: Mission Control tom tilstand har Gå til Overblik som vender tilbage 
     hActive.cleanup();
   }
 });
+
+test('F10: overgang fra fokuseret terminal til tom Mission Control lander fokus på Gå til Overblik og bevarer F6-hint ved polls', async () => {
+  const liveState = baseState();
+  const h = createHarness(liveState, {
+    fetch: async (url) => (url.startsWith('/api/state') ? okJson(liveState) : null),
+  });
+  try {
+    await h.flush();
+    h.doc.getElementById('missionnav').click();
+    await h.flush();
+
+    const panel = h.doc.getElementById('panel');
+    const term = h.terminalInstances[0];
+    assert.ok(term, 'terminal skal være oprettet i Mission Control');
+    term.focus();
+    assert.equal(h.doc.activeElement, term.textarea, 'terminal skal have fokus før sidste session forsvinder');
+    assert.match(panel.querySelector('[data-missioncount]').textContent, /· F6 forlader terminalen/);
+
+    liveState.sessions = [];
+    h.doc.getElementById('refresh').click();
+    await h.flush();
+
+    assert.ok(panel.querySelector('[data-missionempty]'), 'tom tilstand skal vises når alle sessioner forsvinder');
+    const btn = findButton(panel, 'Gå til Overblik');
+    assert.ok(btn, 'Gå til Overblik skal vises');
+    assert.equal(btn.getAttribute('type'), 'button');
+    assert.equal(h.doc.activeElement, btn, 'fokus skal lande på Gå til Overblik når aktiv terminal forsvinder');
+    assert.match(panel.querySelector('[data-missioncount]').textContent, /· F6 forlader terminalen/);
+
+    h.doc.getElementById('refresh').click();
+    await h.flush();
+    assert.equal(findButton(panel, 'Gå til Overblik'), btn, 'Gå til Overblik-knappen må ikke genskabes ved tom poll');
+    assert.equal(h.doc.activeElement, btn, 'fokus på Gå til Overblik skal bevares ved tom poll');
+    assert.match(panel.querySelector('[data-missioncount]').textContent, /· F6 forlader terminalen/, 'F6-hint skal bevares ved efterfølgende tom poll');
+  } finally {
+    h.cleanup();
+  }
+});

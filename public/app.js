@@ -2876,9 +2876,7 @@
     if (!list.length) {
       if (empty) {
         const cnt = panel.querySelector('[data-missioncount]');
-        const expected = repoScope
-          ? `${plural(0, 'session', 'sessioner')} i ${repoScope} side om side.`
-          : `Live multi-terminal overblik (${activeCount} aktive af ${allCount} sessioner). Klik direkte i en terminal for at skrive.`;
+        const expected = missionCountText(repoScope, 0, activeCount, allCount);
         if (cnt && cnt.textContent !== expected) cnt.textContent = expected;
         return;
       }
