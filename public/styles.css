@@ -377,12 +377,16 @@ h2:focus, h3:focus { outline: none; }
   .termview.sideopen .sidebar { max-height: 40vh; }
   .termview:not(.sideopen) #sidelist { display: none; }
   .sidewait { flex: none; font-size: 12px; color: var(--amber); border: 1px solid var(--amber); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
-  .termview .wtbar { display: none; }
   .termview .topbar { gap: 8px 16px; padding: 8px 16px; }
   .termview .topbar .summary, .termview .topbar .root { display: none; }
   .termview main { padding-top: 8px; }
-  .termview .repohead .actions, .termview .repohead .sub { display: none; }
-  .termview .repohead h2 { font-size: 16px; }
+  /* Knapperne (Start + Mere ▾) bliver stående, så der altid er en måde at starte ny session/worktree i terminalvisning.
+     Undertitlen skjules, og headeren er stadig én række: h2 til venstre, knapper til højre (et langt repo-navn forkortes med …). */
+  .termview .repohead { align-items: center; flex-wrap: nowrap; gap: 8px; }
+  .termview .repohead > div:first-child { min-width: 0; }
+  .termview .repohead .actions { flex: none; flex-wrap: nowrap; }
+  .termview .repohead .sub { display: none; }
+  .termview .repohead h2 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .termview .sumbox > div { max-height: 18vh; }
 }
 
