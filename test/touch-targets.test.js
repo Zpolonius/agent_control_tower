@@ -8,6 +8,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const STYLES_CSS = fs.readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+const APP_JS = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
 
 function stripComments(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -66,6 +67,8 @@ function selectorApplies(ruleSel, targetSel) {
   if (ruleSel === 'select' && /(?:^|\s)select$/.test(targetSel)) return true;
   if (ruleSel === '.btn' && targetSel === '.btn.small') return true;
   if (ruleSel === '.btn' && /\.btn\b/.test(targetSel)) return true;
+  if (ruleSel === 'input[type="text"]' && /^#(skillname|skillwhen|wtbranch|rolewtbranch)$/.test(targetSel)) return true;
+  if (ruleSel === 'input[type="search"]' && /^#(filter|palette-input)$/.test(targetSel)) return true;
   return false;
 }
 
@@ -179,5 +182,66 @@ test('alle faste knapper i index.html er dækket af klasser med 44px touch-targe
       classes.some((c) => coveredClasses.includes(c)),
       `Knap i index.html (${clsMatch[1]}) er ikke dækket af en touch-target-klasse`,
     );
+  }
+});
+
+// Hjælper for issue #86: finder de @media (pointer: coarse)-regler der dækker et mål, og tjekker min-height/min-width.
+function coarseRulesFor(target) {
+  const { coarse } = getCoarseBlocks(STYLES_CSS);
+  return coarse
+    .flatMap((block) => parseRules(block.body))
+    .filter((r) => r.selectors && r.selectors.some((s) => selectorApplies(s, target)));
+}
+
+test('tekstfelter og søgefelter i app.js/index.html har mindst 44px min-height ved @media (pointer: coarse)', () => {
+  // Hvert felt tjekkes mod kildekoden, så typen i testen er den der faktisk bruges i appen.
+  const textFields = [
+    { target: '#filter', source: INDEX_HTML, re: /<input id="filter" type="search"/ },
+    { target: '#palette-input', source: APP_JS, re: /id: 'palette-input'[\s\S]{0,120}?type: 'search'/ },
+    { target: '#skillname', source: APP_JS, re: /id: 'skillname', type: 'text'/ },
+    { target: '#skillwhen', source: APP_JS, re: /id: 'skillwhen', type: 'text'/ },
+    { target: '#wtbranch', source: APP_JS, re: /id: 'wtbranch'[^\n]*type: 'text'/ },
+    { target: '#rolewtbranch', source: APP_JS, re: /id: 'rolewtbranch', type: 'text'/ },
+  ];
+
+  for (const field of textFields) {
+    assert.ok(field.re.test(field.source), `Forventede at ${field.target} findes med den type testen antager`);
+    const heights = coarseRulesFor(field.target).map((r) => pxValue(r.decls['min-height'])).filter((n) => n != null);
+    assert.ok(
+      heights.some((h) => h >= 44),
+      `Forventede min-height >= 44px for "${field.target}" i @media (pointer: coarse), fandt: ${JSON.stringify(heights)}`,
+    );
+  }
+});
+
+test('standalone handlingslinks i app.js (Åbn på GitHub) har mindst 44px min-height og blok-/flex-display ved @media (pointer: coarse)', () => {
+  // Inline-elementer ignorerer min-height, så linket skal være inline-flex/inline-block/block.
+  const actionLinks = APP_JS.match(/h\('a', \{ href: [^}]*target: '_blank'/g) || [];
+  assert.equal(actionLinks.length, 2, 'Forventede to handlingslinks (issue- og PR-visning) i app.js');
+
+  const rules = coarseRulesFor('a[target="_blank"]');
+  const heights = rules.map((r) => pxValue(r.decls['min-height'])).filter((n) => n != null);
+  assert.ok(
+    heights.some((h) => h >= 44),
+    `Forventede min-height >= 44px for "a[target=_blank]" i @media (pointer: coarse), fandt: ${JSON.stringify(heights)}`,
+  );
+  const displays = rules.map((r) => r.decls.display).filter(Boolean);
+  assert.ok(
+    displays.some((d) => /^(inline-flex|flex|inline-block|block)$/.test(d)),
+    `Forventede ikke-inline display på handlingslinks i @media (pointer: coarse), fandt: ${JSON.stringify(displays)}`,
+  );
+});
+
+test('alle tjekbokse i app.js er dækket af en indpakkende label med 44×44 px trykflade ved @media (pointer: coarse)', () => {
+  // Tre tjekbokse: worktree-valg, commit-valg og review-valg. Ny checkbox skal give en ny gennemgang.
+  const checkboxCount = (APP_JS.match(/type: 'checkbox'/g) || []).length;
+  assert.equal(checkboxCount, 3, 'Antal tjekbokse i app.js er ændret – tjek at hver ny checkbox har en dækket label');
+
+  for (const target of ['.wtcheck', '.commitrow', '.reviewhead label']) {
+    const rules = coarseRulesFor(target);
+    const heights = rules.map((r) => pxValue(r.decls['min-height'])).filter((n) => n != null);
+    const widths = rules.map((r) => pxValue(r.decls['min-width'])).filter((n) => n != null);
+    assert.ok(heights.some((h) => h >= 44), `Forventede min-height >= 44px for "${target}", fandt: ${JSON.stringify(heights)}`);
+    assert.ok(widths.some((w) => w >= 44), `Forventede min-width >= 44px for "${target}", fandt: ${JSON.stringify(widths)}`);
   }
 });
