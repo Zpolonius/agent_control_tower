@@ -2131,7 +2131,7 @@
     show();
     const issueHead = h('h3', { class: 'plain' }, `#${issue.number} ${issue.title} `, issue.labels.map((l) => chip(l)));
     panel.replaceChildren(...[
-      h('div', { class: 'panelbar' }, back, targetCtrl.makeBar('top')),
+      h('div', { class: 'panelbar' }, back),
       issueHead,
       h('p', { class: 'sub' }, `@${issue.author} · opdateret ${ago(Date.parse(issue.updatedAt))} · `,
         /^https:\/\/github\.com\//.test(issue.url) ? h('a', { href: issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Åbn på GitHub') : null),
@@ -2502,7 +2502,7 @@
       dec ? chip(dec[0], dec[1]) : null,
       stateChip);
     panel.replaceChildren(...[
-      h('div', { class: 'panelbar' }, back, targetCtrl.makeBar('top')),
+      h('div', { class: 'panelbar' }, back),
       prHead,
       h('p', { class: 'sub' },
         h('span', { class: 'branch', text: pr.branch }),
