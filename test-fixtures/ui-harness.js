@@ -316,9 +316,9 @@ function createHarness(initialState, overrides = {}) {
   doc.activeElement = doc.body;
 
   for (const [tag, id, cls] of [
-    ['p', 'root'], ['ul', 'summary'], ['button', 'palettebtn'], ['button', 'notifybtn'], ['button', 'soundbtn'], ['button', 'refresh'],
+    ['p', 'root', 'root'], ['p', 'rootpath', 'root'], ['ul', 'summary'], ['button', 'palettebtn'], ['button', 'burgerbtn', 'btn ghost'], ['div', 'burgerpanel', 'menupanel'], ['button', 'notifybtn', 'btn ghost menuitem'], ['button', 'soundbtn', 'btn ghost menuitem'], ['button', 'refresh'],
     ['div', 'banner'], ['p', 'announce'], ['input', 'filter'], ['button', 'reposort'],
-    ['button', 'home', 'navhome'], ['button', 'missionnav', 'navhome'], ['button', 'skillsnav', 'navhome'], ['button', 'tokensnav', 'navhome'],
+    ['button', 'home', 'navhome'], ['button', 'missionnav', 'navhome'], ['button', 'skillsnav', 'btn ghost menuitem'], ['button', 'tokensnav', 'btn ghost menuitem'],
     ['nav', 'sidebar'], ['button', 'sidetoggle'], ['span', 'sidecur'], ['span', 'sidewait'], ['ul', 'repolist'], ['p', 'skipped'], ['main', 'main'], ['div', 'toast'],
   ]) {
     const el = doc.createElement(tag);
@@ -326,6 +326,21 @@ function createHarness(initialState, overrides = {}) {
     if (cls) el.className = cls;
     if (id === 'palettebtn') el.append(doc.createElement('kbd'));
     doc.body.append(el);
+  }
+  // Samme struktur som public/index.html: ☰ Menu i .topactions med præferencer, sekundære sider og rodstien i panelet.
+  {
+    const $ = (id) => doc.body.children.find((c) => c.id === id);
+    const mk = (tag, cls) => { const e = doc.createElement(tag); e.className = cls; return e; };
+    const topbar = mk('header', 'topbar'); const topactions = mk('div', 'topactions'); const burger = mk('div', 'menu burger'); burger.setAttribute('data-menu', 'burger'); const brand = mk('div', 'brand'); $('root').hidden = true;
+    const panel = $('burgerpanel'); panel.hidden = true; $('burgerbtn').setAttribute('aria-controls', 'burgerpanel'); $('burgerbtn').setAttribute('aria-expanded', 'false');
+    panel.append($('rootpath'), $('notifybtn'), $('soundbtn'), $('skillsnav'), $('tokensnav'));
+    burger.append($('burgerbtn'), panel);
+    topactions.append($('palettebtn'), burger, $('refresh'));
+    brand.append($('root'));
+    topbar.append(brand, $('summary'), topactions);
+    const sidebar = $('sidebar');
+    sidebar.append($('home'), $('missionnav'));
+    doc.body.append(topbar);
   }
 
   const storage = new Map();
