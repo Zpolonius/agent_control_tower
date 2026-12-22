@@ -61,7 +61,7 @@
     data: null, repo: null, page: 'home', view: 'overview', filter: '', offline: false, tokenPeriod: 'all',
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
     brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, sumSeq: {}, sumOpen: new Set(), notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
-    wtOpen: {}, headMenuOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
+    wtOpen: {}, headMenuOpen: {}, termMenuOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
     sideOpen: false,
   };
 
@@ -643,7 +643,7 @@
     if (readToken()) { state.sig = null; state.locked = false; disconnectEvents(true); refresh(true).then(renderMain); return; }
     if (location.hash === lastHash) return;
     readRoute();
-    state.headMenuOpen = {}; // Tilbage/frem og ændret adresse lukker repo-menuen, ligesom go() gør
+    state.headMenuOpen = {}; state.termMenuOpen = {}; // Tilbage/frem og ændret adresse lukker repo-menuen, ligesom go() gør
     $('toast').className = 'toast';
     renderChrome();
     renderMain();
@@ -1167,7 +1167,7 @@
     state.page = page || 'home';
     state.view = view || 'overview';
     state.sideOpen = false;
-    state.headMenuOpen = {};
+    state.headMenuOpen = {}; state.termMenuOpen = {};
     const fromSide = !!$('sidebar') && $('sidebar').contains(document.activeElement);
     syncUrl(false);
     $('toast').className = 'toast';
@@ -2729,8 +2729,39 @@
     return [...extra, h('button', { type: 'button', class: 'btn small', 'data-key': removeKey, onclick: () => removeSession(s.id, true) }, 'Fjern')].filter(Boolean);
   }
 
+  // Øvrige sessioner der kan deles skærm med (samme rækkefølge som før i vælgeren).
+  function splitCandidates(s) {
+    return (state.data.sessions || [])
+      .filter((x) => x.id !== s.id)
+      .sort((a, b) => (b.repo === s.repo) - (a.repo === s.repo) || (a.exitCode != null) - (b.exitCode != null) || b.startedAt - a.startedAt);
+  }
+
+  // "Handlinger ▾": sekundære værktøjer. Genopbygges kun når indholdet ændres, og et åbent punkts fokus bevares.
+  function renderTermMenu(s) {
+    const box = $('askbox');
+    if (!box) return;
+    const running = s.kind === 'agent' && s.exitCode == null;
+    const others = state.splitTerm && state.splitTerm !== s.id ? [] : splitCandidates(s);
+    const its = [];
+    if (running) {
+      its.push({ key: 'term-compact', label: '/compact', attrs: { id: 'compactbtn', title: 'Kør /compact i agenten for at komprimere konteksten' }, onclick: () => runCompact(s.id) });
+      its.push({ key: 'term-resume', label: 'Bed om resumé', attrs: { id: 'askresume' }, onclick: () => askSummary(s.id) });
+    }
+    for (const o of others) {
+      its.push({ key: `term-split:${o.id}`, label: `◫ Del skærm med ${o.repo === s.repo ? o.name : `${o.name} (${o.repo})`}`, onclick: () => { state.splitTerm = o.id; syncUrl(false); renderPanel(); } });
+    }
+    const sig = JSON.stringify([s.id, its.map((i) => [i.key, i.label])]);
+    if (box.dataset.mkey === sig) return;
+    box.dataset.mkey = sig;
+    const key = box.contains(document.activeElement) ? focusKey() : null;
+    box.replaceChildren(...(its.length ? [menuButton({ key: 'term-menu', label: 'Handlinger', items: its, isOpen: () => state.termMenuOpen[s.id], setOpen: (on) => { state.termMenuOpen[s.id] = on; }, cls: 'btn small' })] : []));
+    // Forsvandt det fokuserede punkt (fx sessionen blev fjernet), lander fokus på første punkt eller menuknappen – ikke på body.
+    if (key && !refocus(key)) { const f = box.querySelector('.menupanel:not([hidden]) button') || box.querySelector('button'); if (f) f.focus(); }
+  }
+
   function updateTermButtons(s) {
     renderReviewBox(s);
+    renderTermMenu(s);
     const box = $('termbuttons');
     const wtState = s.worktree ? `${s.worktree.cleaned ? '1' : '0'}:${state.wtForcePrompt[s.id] ? '1' : '0'}` : '';
     if (!box || (box.dataset.running === String(s.exitCode == null) && box.dataset.wtstate === wtState)) return;
@@ -2743,12 +2774,6 @@
     box.replaceChildren(...sessionStopButtons(s, [...wtBtns, again]));
     const hint = $('termhint');
     if (hint) hint.textContent = s.kind === 'agent' && s.exitCode == null ? `»Venter på dig« / »Færdig« = ingen aktivitet i ${state.data.idleSeconds} sek. uden aktive opgaver · F6 forlader terminalen` : 'F6 forlader terminalen';
-    // Knapper der kun giver mening mens agenten kører, vises ikke bagefter.
-    const ask = $('askbox');
-    if (ask) ask.replaceChildren(...(s.kind === 'agent' && s.exitCode == null ? [
-      h('button', { type: 'button', class: 'btn small', id: 'compactbtn', title: 'Kør /compact i agenten for at komprimere konteksten', onclick: () => runCompact(s.id) }, '/compact'),
-      h('button', { type: 'button', class: 'btn small', id: 'askresume', onclick: () => askSummary(s.id) }, 'Bed om resumé'),
-    ] : []));
     if (hadFocus) { const b = box.querySelector('button'); if (b) b.focus(); }
   }
 
@@ -2804,31 +2829,7 @@
           onclick: () => { state.splitTerm = null; syncUrl(false); renderPanel(); },
         }, '✕ Luk split'));
     }
-    const others = (state.data.sessions || [])
-      .filter((x) => x.id !== s.id)
-      .sort((a, b) => (b.repo === s.repo) - (a.repo === s.repo) || (a.exitCode != null) - (b.exitCode != null) || b.startedAt - a.startedAt);
-    if (!others.length) return h('span', { class: 'splitpicker', id: 'splitbox' });
-    if (others.length === 1) {
-      const o = others[0];
-      const lbl = o.repo === s.repo ? o.name : `${o.name} (${o.repo})`;
-      return h('span', { class: 'splitpicker', id: 'splitbox' },
-        h('button', {
-          type: 'button', class: 'btn small',
-          onclick: () => { state.splitTerm = o.id; syncUrl(false); renderPanel(); },
-        }, `◫ Del skærm: ${lbl}`));
-    }
-    const sel = h('select', {
-      'aria-label': 'Del skærm med anden session',
-      onchange: (e) => {
-        if (!e.target.value) return;
-        state.splitTerm = e.target.value;
-        syncUrl(false);
-        renderPanel();
-      },
-    },
-      h('option', { value: '' }, '◫ Del skærm med…'),
-      others.map((o) => h('option', { value: o.id }, `${o.repo === s.repo ? o.name : `${o.name} · ${o.repo}`} (${(STATUS[o.status] || STATUS.afsluttet).label})`)));
-    return h('span', { class: 'splitpicker', id: 'splitbox' }, sel);
+    return null; // Uden aktiv split ligger "Del skærm med …" i Handlinger-menuen.
   }
 
   function renderSplitPane(ps, pt, isPrimary) {
@@ -2879,7 +2880,6 @@
       h('div', { class: 'panelbar' },
         h('span', { class: 'termtitle' }, h('strong', { text: s.name }), ` i ${s.repo}`, s.worktree ? ' ' : null, worktreeChip(s, true)),
         h('span', { id: 'termstatus', class: 'termstatus' }, termStatus(s)),
-        h('span', { class: 'hint', id: 'termhint' }),
         splitPicker(s, splitSession),
         h('span', { id: 'reviewbox', class: 'termbuttons' }),
         h('span', { id: 'askbox', class: 'termbuttons' }),
@@ -2887,7 +2887,8 @@
       s.kind === 'agent' ? h('details', { class: 'sumbox', id: 'sumdetails', open: state.sumOpen.has(s.id) }, // kun åben hvis brugeren selv har åbnet den
         h('summary', { text: 'Resumé: hvad er der sket siden start' }),
         h('div', { 'data-sumbox': s.id, tabindex: '0', role: 'region', 'aria-label': 'Resumé' }, summaryBody(s, state.summary[s.id] && state.summary[s.id].data, state.summary[s.id] && state.summary[s.id].error, () => fetchSummary(s, true)))) : null,
-      splitSession ? h('div', { class: 'termsplit' }, renderSplitPane(s, t, true), renderSplitPane(splitSession, t2, false)) : t.host);
+      splitSession ? h('div', { class: 'termsplit' }, renderSplitPane(s, t, true), renderSplitPane(splitSession, t2, false)) : t.host,
+      h('p', { class: 'hint', id: 'termhint' }));
     const det = $('sumdetails');
     if (det) {
       const load = () => fetchSummary(s);
