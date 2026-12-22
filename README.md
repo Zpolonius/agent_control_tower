@@ -76,6 +76,7 @@ Hvert agentkort viser kun det, der kræver handling: status og tid, agentens sen
 ## Find rundt og tastatur
 
 - **Kommandopalet:** Knappen *Søg / Hop til…* øverst (eller `Alt+K`, på Mac også `⌘K`) søger i repos, agenter, issues, pull requests og sider. `Alt+N` hopper til næste agent, der venter. `Ctrl+K` er fri til terminalen.
+- **`☰ Menu`** øverst til højre samler det, man sjældent bruger: rodmappens sti, *Beskeder*, *Lyd*, *Skills* (dine personlige skills) og *Regnskab*. Beskeder og Lyd slås til og fra uden at lukke menuen; Skills og Regnskab lukker den, og knappen viser så siden (`☰ Menu: Skills`). `Escape` lukker menuen, og piletasterne flytter mellem punkterne. *Overblik* og *Mission Control* står fortsat i venstremenuen.
 - **Repo-headeren** har én primær knap (`Start <første agent>`, eller `Åbn terminal` uden agenter) og menuen *Mere ▾* med de øvrige agenter, `Åbn terminal` og `⑂ Worktree…`. Menuen er også med på smalle skærme i terminalvisningen.
 - **Fanebjælken** har to linjer: de faste visninger (`Overblik`, `Issues`, `Pull requests`, `Hjerne` og `Mere ▾` med `Roller`, `Rapporter` og `Skills`) og under dem repoets sessioner (og `◫ Del skærm (N)`). Sessioner, der venter på dig, har en ravgul understregning.
 - **`F6`** forlader terminalen: i en enkelt terminal til fanen, i Mission Control til cellens værktøjslinje eller venstremenuen, og i delt skærm til den aktuelle rudes titel (aldrig direkte på en godkend-knap). Piletaster og `Escape` virker i alle menuer.
@@ -180,13 +181,13 @@ Control Tower frasorterer automatisk dubletter via filernes reelle sti (`realpat
 
 ## Token-regnskab
 
-Punktet Regnskab i menuen (og token-tælleren i topbaren) samler forbruget opdelt i input, cache og output – både pr. agent, pr. projekt/repo, pr. model, pr. dag og samlet total.
+Punktet *Regnskab* i `☰ Menu` (og token-tælleren i topbaren) samler forbruget opdelt i input, cache og output – både pr. agent, pr. projekt/repo, pr. model, pr. dag og samlet total.
 
 Control Tower kombinerer sit eget sessionsregnskab (`control-tower.tokens.json`, der huskes på tværs af genstarter) med lokale logfiler fra Claude Code (`~/.claude/projects`) og Antigravity/Gemini (`~/.gemini/antigravity-cli/brain`), så også historik og kørsler startet uden for Control Tower tælles med uden dobbelttælling. Indstillingerne `tokensFile`, `claudeProjectsDir` og `agyBrainDir` kan ændres eller sættes til `false` i `control-tower.config.json`.
 
 ## Beskeder, lyd og fanens titel
 
-Knapperne "Beskeder" og "Lyd" øverst er slået fra, indtil du selv slår dem til. Med beskeder til får du en notifikation fra browseren, når en agent venter på dig, går ned eller bliver færdig – medmindre du allerede kigger på netop den agent, eller selv har stoppet den. Lyden er to korte toner. Fanens titel viser altid antallet først og derefter en lille kommentar, fx "(1) Agenten tripper". Valgene huskes i din browser.
+Knapperne "Beskeder" og "Lyd" i `☰ Menu` øverst er slået fra, indtil du selv slår dem til. Med beskeder til får du en notifikation fra browseren, når en agent venter på dig, går ned eller bliver færdig – medmindre du allerede kigger på netop den agent, eller selv har stoppet den. Lyden er to korte toner. Fanens titel viser altid antallet først og derefter en lille kommentar, fx "(1) Agenten tripper". Valgene huskes i din browser.
 
 ## Status
 
