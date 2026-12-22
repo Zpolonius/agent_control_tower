@@ -17,12 +17,13 @@
     return n;
   }
 
-  function errorBox(message, onRetry) {
+  function errorBox(message, onRetry, key) {
     const alert = h('p', { class: 'alert', role: 'alert', text: message || 'Der opstod en fejl.' });
     if (!onRetry) return alert;
     const btn = h('button', {
       type: 'button',
       class: 'btn small',
+      'data-key': key || null,
       onclick: () => {
         if (btn.hasAttribute('disabled')) return;
         btn.setAttribute('disabled', '');
@@ -59,8 +60,8 @@
   const state = {
     data: null, repo: null, page: 'home', view: 'overview', filter: '', offline: false, tokenPeriod: 'all',
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
-    brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, sumOpen: new Set(), notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
-    wtOpen: {}, wtData: {}, wtDraft: {}, wtForcePrompt: {},
+    brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, sumSeq: {}, sumOpen: new Set(), notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
+    wtOpen: {}, wtData: {}, wtErr: {}, wtSeq: {}, wtDraft: {}, wtForcePrompt: {},
     sideOpen: false,
   };
 
@@ -293,10 +294,39 @@
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   function sumLine(entry) {
     const r = entry && entry.data;
-    if (!r) return '';
+    if (!r) return entry && entry.error ? 'Resumé kunne ikke hentes' : '';
     if (!r.available) return '';
     if (!r.fileCount && !r.commits.length) return 'Ingen ændringer i repoet';
     return `${plural(r.fileCount, 'fil', 'filer')} ændret · ${plural(r.commits.length, 'commit', 'commits')}${r.uncommitted ? ' · noget er ikke committet' : ''}`;
+  }
+
+  // Henter ét resumé. En fejl gemmes som fejl (aldrig som et vellykket svar) og knyttes til den status, den opstod ved:
+  // den prøves først igen, når brugeren trykker "Prøv igen" eller åbner panelet, eller når status skifter. Det undgår
+  // en anmodningsstorm ved hver opdatering. Et sent svar fra en forældet anmodning ignoreres.
+  function fetchSummary(s, userRetry) {
+    const seq = (state.sumSeq[s.id] || 0) + 1;
+    state.sumSeq[s.id] = seq;
+    const status = (state.data && state.data.sessions.find((x) => x.id === s.id) || s).status;
+    const prev = state.summary[s.id];
+    const paint = () => {
+      const entry = state.summary[s.id];
+      for (const n of document.querySelectorAll(`[data-sum="${s.id}"]`)) n.textContent = sumLine(entry);
+      const box = document.querySelector(`[data-sumbox="${s.id}"]`);
+      if (!box) return;
+      const ae = document.activeElement;
+      const lost = userRetry && (!ae || ae === document.body || !ae.isConnected || ae.hasAttribute('disabled') || box.contains(ae));
+      box.replaceChildren(...summaryBody(s, entry && entry.data, entry && entry.error, () => fetchSummary(s, true)));
+      if (lost) (box.querySelector('button') || box).focus();
+    };
+    return api(`/api/sessions/${s.id}/summary`).then((data) => {
+      if (state.sumSeq[s.id] !== seq) return;
+      state.summary[s.id] = { status, data };
+      paint();
+    }).catch((err) => {
+      if (state.sumSeq[s.id] !== seq) return;
+      state.summary[s.id] = { status, data: prev ? prev.data : null, error: (err && err.message) || 'Resuméet kunne ikke hentes.' };
+      paint();
+    });
   }
 
   // Henter resuméet én gang pr. statusskift for agenter der ikke arbejder lige nu.
@@ -305,14 +335,9 @@
     for (const s of state.data.sessions) {
       if (s.kind !== 'agent' || s.status === 'arbejder' || s.status === 'afventer') continue;
       const have = state.summary[s.id];
-      if (have && have.status === s.status) continue;
+      if (have && have.status === s.status) continue; // også efter en fejl: ingen automatisk gentagelse før næste statusskift
       state.summary[s.id] = { status: s.status, data: have ? have.data : null };
-      api(`/api/sessions/${s.id}/summary`).then((data) => {
-        state.summary[s.id] = { status: s.status, data };
-        for (const n of document.querySelectorAll(`[data-sum="${s.id}"]`)) n.textContent = sumLine(state.summary[s.id]);
-        const box = document.querySelector(`[data-sumbox="${s.id}"]`);
-        if (box) box.replaceChildren(...summaryBody(s, data));
-      }).catch(() => { delete state.summary[s.id]; });
+      fetchSummary(s);
     }
   }
 
@@ -366,7 +391,8 @@
     return h('li', {}, btn, slot);
   }
 
-  function summaryBody(s, r) {
+  function summaryBody(s, r, err, retry) {
+    if (err) return [errorBox(err, retry), ...(r ? summaryBody(s, r) : [])];
     if (!r) return [h('p', { class: 'empty', text: 'Henter resumé…' })];
     if (!r.available) return [h('p', { class: 'empty', text: r.reason })];
     const end = r.endedAt || (s.status === 'venter' || s.status === 'faerdig' || s.status === 'kvote' ? r.lastOutputAt : Date.now());
@@ -1196,18 +1222,33 @@
     renderPanel();
   }
 
+  // Fejl vises i værktøjslinjen med "Prøv igen"; et sent svar fra en forældet anmodning (lukket/genåbnet) ignoreres.
+  function loadWorktrees(repo, userRetry) {
+    const seq = (state.wtSeq[repo] || 0) + 1;
+    state.wtSeq[repo] = seq;
+    const done = () => {
+      if (state.repo !== repo || !state.wtOpen[repo]) return;
+      const key = focusKey();
+      const ae = document.activeElement;
+      const lost = userRetry && (!ae || ae === document.body || !ae.isConnected || ae.hasAttribute('disabled'));
+      renderMain();
+      if (lost) refocus(state.wtErr[repo] ? 'wt-retry' : 'wtmode'); else refocus(key);
+    };
+    return api(`/api/worktrees?repo=${encodeURIComponent(repo)}`).then((data) => {
+      if (state.wtSeq[repo] !== seq) return;
+      state.wtData[repo] = data;
+      delete state.wtErr[repo];
+      done();
+    }).catch((err) => {
+      if (state.wtSeq[repo] !== seq) return;
+      state.wtErr[repo] = (err && err.message) || 'Worktrees kunne ikke hentes.';
+      done();
+    });
+  }
+
   function toggleWorktreeBar(repo) {
     state.wtOpen[repo] = !state.wtOpen[repo];
-    if (state.wtOpen[repo]) {
-      api(`/api/worktrees?repo=${encodeURIComponent(repo)}`).then((data) => {
-        state.wtData[repo] = data;
-        if (state.repo === repo && state.wtOpen[repo]) {
-          const key = focusKey();
-          renderMain();
-          refocus(key);
-        }
-      }).catch(() => {});
-    }
+    if (state.wtOpen[repo]) { delete state.wtErr[repo]; loadWorktrees(repo); } else state.wtSeq[repo] = (state.wtSeq[repo] || 0) + 1;
     const key = focusKey();
     renderMain();
     refocus(key);
@@ -1244,7 +1285,7 @@
           !freeBranches.length ? h('option', { value: '', selected: true }, 'Ingen ledige branches') : null,
           ...wtInfo.branches.map((b) => h('option', { value: b.name, disabled: b.checkedOut, selected: !b.checkedOut && draft.existing === b.name }, `${b.name}${b.checkedOut ? ' (i brug)' : ''}`)),
         ]
-        : h('option', { value: '' }, 'Ingen branches fundet'));
+        : h('option', { value: '' }, state.wtErr[repo] ? 'Branches kunne ikke hentes' : 'Ingen branches fundet'));
 
     const modeSel = h('select', {
       id: 'wtmode', 'data-key': 'wtmode',
@@ -1263,6 +1304,7 @@
     };
 
     return h('div', { id: 'worktreebar', class: 'wtbar' },
+      state.wtErr[repo] ? errorBox(state.wtErr[repo], () => loadWorktrees(repo, true), 'wt-retry') : null,
       h('label', { for: 'wtmode', text: 'Worktree ' }), modeSel,
       draft.mode === 'new'
         ? [h('label', { for: 'wtbranch', text: 'Branch' }), branchInput, h('label', { for: 'wtbase', text: 'Udgangspunkt' }), baseSel]
@@ -2733,15 +2775,11 @@
         h('span', { id: 'termbuttons', class: 'termbuttons' })),
       s.kind === 'agent' ? h('details', { class: 'sumbox', id: 'sumdetails', open: state.sumOpen.has(s.id) }, // kun åben hvis brugeren selv har åbnet den
         h('summary', { text: 'Resumé: hvad er der sket siden start' }),
-        h('div', { 'data-sumbox': s.id, tabindex: '0', role: 'region', 'aria-label': 'Resumé' }, summaryBody(s, state.summary[s.id] && state.summary[s.id].data))) : null,
+        h('div', { 'data-sumbox': s.id, tabindex: '0', role: 'region', 'aria-label': 'Resumé' }, summaryBody(s, state.summary[s.id] && state.summary[s.id].data, state.summary[s.id] && state.summary[s.id].error, () => fetchSummary(s, true)))) : null,
       splitSession ? h('div', { class: 'termsplit' }, renderSplitPane(s, t, true), renderSplitPane(splitSession, t2, false)) : t.host);
     const det = $('sumdetails');
     if (det) {
-      const load = () => api(`/api/sessions/${s.id}/summary`).then((data) => {
-        state.summary[s.id] = { status: (state.data.sessions.find((x) => x.id === s.id) || s).status, data };
-        const box = document.querySelector(`[data-sumbox="${s.id}"]`);
-        if (box) box.replaceChildren(...summaryBody(s, data));
-      }).catch(() => {});
+      const load = () => fetchSummary(s);
       det.addEventListener('toggle', () => {
         if (det.open) { state.sumOpen.add(s.id); load(); } else state.sumOpen.delete(s.id); // husk brugerens valg pr. session (kun i hukommelsen)
         try { t.fit.fit(); if (t2) t2.fit.fit(); } catch { /* ikke synlig */ }
