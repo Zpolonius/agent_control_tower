@@ -316,7 +316,7 @@ function createHarness(initialState, overrides = {}) {
   doc.activeElement = doc.body;
 
   for (const [tag, id, cls] of [
-    ['p', 'root'], ['ul', 'summary'], ['button', 'notifybtn'], ['button', 'soundbtn'], ['button', 'refresh'],
+    ['p', 'root'], ['ul', 'summary'], ['button', 'palettebtn'], ['button', 'notifybtn'], ['button', 'soundbtn'], ['button', 'refresh'],
     ['div', 'banner'], ['p', 'announce'], ['input', 'filter'], ['button', 'reposort'],
     ['button', 'home', 'navhome'], ['button', 'missionnav', 'navhome'], ['button', 'skillsnav', 'navhome'], ['button', 'tokensnav', 'navhome'],
     ['nav', 'sidebar'], ['button', 'sidetoggle'], ['span', 'sidecur'], ['span', 'sidewait'], ['ul', 'repolist'], ['p', 'skipped'], ['main', 'main'], ['div', 'toast'],
@@ -324,6 +324,7 @@ function createHarness(initialState, overrides = {}) {
     const el = doc.createElement(tag);
     el.id = id;
     if (cls) el.className = cls;
+    if (id === 'palettebtn') el.append(doc.createElement('kbd'));
     doc.body.append(el);
   }
 
@@ -462,6 +463,7 @@ function createHarness(initialState, overrides = {}) {
     clearTimeout: (id) => { globalThis.clearTimeout(id); timers.delete(id); },
     setInterval: (fn, ms) => { const id = globalThis.setInterval(fn, ms); timers.add(id); return id; },
     clearInterval: (id) => { globalThis.clearInterval(id); timers.delete(id); },
+    navigator: { platform: overrides.platform || 'Linux x86_64' },
     console,
     Date,
     Math,
