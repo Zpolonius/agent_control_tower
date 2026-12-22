@@ -2910,10 +2910,6 @@
       }
       missionPanel(panel, repoScope, { focusFirst: false, focusTermId });
       restoreMissionControlFocus(panel, saved, list);
-      if ((lost || pendingId || (saved && saved.type === 'term')) && !list.length) {
-        const fb = missionFallbackFocus(panel);
-        if (fb) fb.focus();
-      }
       return;
     }
     const cnt = panel.querySelector('[data-missioncount]');
