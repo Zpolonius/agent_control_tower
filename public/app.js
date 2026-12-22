@@ -43,7 +43,7 @@
   const state = {
     data: null, repo: null, page: 'home', view: 'overview', filter: '', offline: false, tokenPeriod: 'all',
     splitTerm: null, missionOnlyActive: true, missionCols: 2,
-    brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
+    brainFile: {}, pr: {}, issue: {}, issuesCache: {}, prsCache: {}, issueSkill: {}, skill: {}, skillDraft: {}, summary: {}, sumOpen: new Set(), notifiedApproval: new Map(), prevStatus: null, prevApproval: null, stoppedByMe: new Set(), target: null, terms: new Map(),
     wtOpen: {}, wtData: {}, wtDraft: {}, wtForcePrompt: {},
     sideOpen: false,
   };
@@ -1344,13 +1344,6 @@
         syncWorktreeChips(s);
         updateTermButtons(s);
         updateSplitLive();
-        // Når agenten går fra at arbejde til at vente eller slutte, foldes resuméet ud af sig selv.
-        const det = $('sumdetails');
-        if (det && det.dataset.status !== s.status) {
-          const was = det.dataset.status;
-          det.dataset.status = s.status;
-          if ((was === 'arbejder' || was === 'afventer') && s.status !== 'arbejder' && s.status !== 'afventer') det.open = true;
-        }
       }
     }
   }
@@ -2706,7 +2699,7 @@
         h('span', { id: 'reviewbox', class: 'termbuttons' }),
         h('span', { id: 'askbox', class: 'termbuttons' }),
         h('span', { id: 'termbuttons', class: 'termbuttons' })),
-      s.kind === 'agent' ? h('details', { class: 'sumbox', id: 'sumdetails', 'data-status': s.status, open: !splitSession && s.status !== 'arbejder' && s.status !== 'afventer' },
+      s.kind === 'agent' ? h('details', { class: 'sumbox', id: 'sumdetails', open: state.sumOpen.has(s.id) }, // kun åben hvis brugeren selv har åbnet den
         h('summary', { text: 'Resumé: hvad er der sket siden start' }),
         h('div', { 'data-sumbox': s.id, tabindex: '0', role: 'region', 'aria-label': 'Resumé' }, summaryBody(s, state.summary[s.id] && state.summary[s.id].data))) : null,
       splitSession ? h('div', { class: 'termsplit' }, renderSplitPane(s, t, true), renderSplitPane(splitSession, t2, false)) : t.host);
@@ -2718,7 +2711,7 @@
         if (box) box.replaceChildren(...summaryBody(s, data));
       }).catch(() => {});
       det.addEventListener('toggle', () => {
-        if (det.open) load();
+        if (det.open) { state.sumOpen.add(s.id); load(); } else state.sumOpen.delete(s.id); // husk brugerens valg pr. session (kun i hukommelsen)
         try { t.fit.fit(); if (t2) t2.fit.fit(); } catch { /* ikke synlig */ }
       });
       if (det.open) load();
