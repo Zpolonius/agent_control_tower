@@ -215,13 +215,18 @@ test('10: et sent fejlsvar for en gammel hentning overskriver ikke et nyere vell
   } finally { h.cleanup(); }
 });
 
-test('11: arbejdspladskortet viser "Resumé kunne ikke hentes", når hentningen fejler uden et tidligere resumé', async () => {
+test('11: resumé-fejl vises i detaljevisningen (ikke på kortet), når hentningen fejler uden et tidligere resumé', async () => {
   const h = createHarness(state('venter'), { fetch: sumFetch(() => fail()) });
   try {
     await h.flush();
     await h.flush();
-    const line = h.doc.querySelector('[data-sum="a1a1"]');
-    assert.ok(line, 'kortet har en resumé-linje');
-    assert.equal(text(line), 'Resumé kunne ikke hentes');
+    assert.equal(h.doc.querySelector('[data-sum="a1a1"]'), null, 'kortet har ikke længere en resumé-linje (#88)');
+    h.doc.querySelector('[data-key="desk:a1a1"]').click();
+    await h.flush();
+    const d = h.doc.getElementById('sumdetails');
+    assert.ok(d, 'detaljevisningen har resumé-boksen');
+    assert.ok(errbox(d), 'fejlen vises i resumé-boksen');
+    assert.match(errbox(d).textContent, /Serverfejl 500/, 'fejlteksten fra serveren vises');
+    assert.ok(retryBtn(d), 'Prøv igen-knap i detaljevisningen');
   } finally { h.cleanup(); }
 });
