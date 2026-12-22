@@ -120,6 +120,10 @@ h3.plain { font: 600 17px var(--sans); text-transform: none; letter-spacing: 0; 
 
 .repohead { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.menu { position: relative; display: inline-block; }
+.menupanel { position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 20; min-width: 200px; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r); }
+.menupanel[hidden] { display: none; }
+.menuitem { text-align: left; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 16px; overflow-x: auto; }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 14px; cursor: pointer; color: var(--muted); display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
 .tab:hover { color: var(--text); }
@@ -480,7 +484,7 @@ h2:focus, h3:focus { outline: none; }
 
 /* Fingre har brug for større trykflader end en mus. */
 @media (pointer: coarse) {
-  .btn, .btn.small, .sortbtn, .tab, .navhome, .repo,
+  .btn, .btn.small, .menuitem, .sortbtn, .tab, .navhome, .repo,
   .summarybtn, .sumtoggle, .linkbtn, .brainfiles button,
   .palette-item, .prrow, .skillrow, .sumbox > summary,
   .skillform .radio, .reviewhead label, .commitrow, .wtcheck,
