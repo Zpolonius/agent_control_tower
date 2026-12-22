@@ -234,6 +234,57 @@ test('updateMissionLive bevarer fokus på knapper i .termcellbar / .missionbar o
   }
 });
 
+test('updateMissionLive lader fokus uden for gitteret blive, når sidste session fjernes (#72)', async () => {
+  const liveState = makeState();
+  const h = createHarness(liveState, {
+    fetch: async (url) => {
+      if (url.startsWith('/api/state')) {
+        return { ok: true, status: 200, json: async () => structuredClone(liveState), text: async () => JSON.stringify(liveState) };
+      }
+      return null;
+    },
+  });
+  try {
+    await h.flush();
+    h.doc.getElementById('missionnav').click();
+    const filterInput = h.doc.getElementById('filter');
+    filterInput.focus();
+    assertActive(h, filterInput, 'filter-feltet skal have fokus');
+    liveState.sessions = [];
+    await triggerLiveRefresh(h);
+    assertActive(h, filterInput, 'fokus uden for gitteret må ikke stjæles når sidste session fjernes');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('updateMissionLive flytter fokus fra en celle-knap til en synlig kontrol, når sidste session fjernes (#72)', async () => {
+  const liveState = makeState();
+  const h = createHarness(liveState, {
+    fetch: async (url) => {
+      if (url.startsWith('/api/state')) {
+        return { ok: true, status: 200, json: async () => structuredClone(liveState), text: async () => JSON.stringify(liveState) };
+      }
+      return null;
+    },
+  });
+  try {
+    await h.flush();
+    h.doc.getElementById('missionnav').click();
+    const fullBtn = [...h.doc.querySelector('[data-cell="sess1111"]').querySelector('.termcellbar').querySelectorAll('button')]
+      .find((b) => /Fuld skærm/i.test(b.textContent));
+    assert.ok(fullBtn, 'Fuld skærm-knappen skal findes i cellen');
+    fullBtn.focus();
+    liveState.sessions = [];
+    await triggerLiveRefresh(h);
+    assert.equal(h.doc.querySelector('[data-missiongrid]'), null, 'gitteret skal være væk');
+    assert.notEqual(h.doc.activeElement, h.doc.body, 'fokus må ikke falde til body');
+    assert.equal(h.doc.activeElement.isConnected, true, 'fokus må ikke pege på en fjernet knap');
+  } finally {
+    h.cleanup();
+  }
+});
+
 test('Split-fane (◫ Split) bevarer fokus ved live-opdatering når sessioner tilføjes eller fjernes', async () => {
   const now = Date.now();
   const liveState = makeState([

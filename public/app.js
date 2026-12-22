@@ -2890,6 +2890,11 @@
         return;
       }
       missionPanel(panel, repoScope);
+      // Sidste session væk: hvis fokus var i gitteret, flyt det til en synlig kontrol (#72).
+      if (lost || pendingId || saved) {
+        const fb = missionFallbackFocus(panel);
+        if (fb) fb.focus();
+      }
       return;
     }
     const nextIds = list.map((s) => s.id).join(',');
