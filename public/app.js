@@ -3376,6 +3376,19 @@
     go(waiting.repo, `term:${waiting.id}`);
   }
 
+  // Palette-knappen i topbaren viser den genvej, der passer til platformen (⌘K på Mac, ellers Alt+K).
+  function renderPaletteButton() {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    const platform = (nav && nav.userAgentData && nav.userAgentData.platform) || (nav && nav.platform) || '';
+    const mac = /Mac/i.test(platform);
+    const btn = $('palettebtn');
+    if (!btn) return;
+    btn.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Alt+K');
+    btn.setAttribute('title', `Søg / hop til… (${mac ? '⌘K' : 'Alt+K'}) · Alt+N: næste agent der venter`);
+    const kbd = btn.querySelector('kbd');
+    if (kbd) kbd.textContent = mac ? '⌘K' : 'Alt+K';
+  }
+
   // Ctrl+K er fri til terminalen (Gemini godkender subagenter med den). Palette: Alt+K (også Option+K på Mac via code) eller Cmd+K.
   // AltGr giver ctrlKey+altKey og er derfor ikke en palette-genvej.
   function isPaletteShortcut(ev) {
@@ -3749,6 +3762,9 @@
   if ($('missionnav')) $('missionnav').addEventListener('click', () => go(null, null, 'mission'));
   $('skillsnav').addEventListener('click', () => go(null, null, 'skills'));
   $('tokensnav').addEventListener('click', () => go(null, null, 'tokens'));
+  renderPaletteButton();
+  // Fokus på knappen før åbning, så Escape kan gendanne fokus dertil (Safari giver ikke fokus ved klik).
+  if ($('palettebtn')) $('palettebtn').addEventListener('click', () => { $('palettebtn').focus(); openPalette(); });
   $('refresh').addEventListener('click', async () => { state.sig = null; await refresh(true); if (!state.offline && !state.locked) toast('Opdateret'); });
   const bgNotifyOn = () => (prefs.notify && canNotify() && Notification.permission === 'granted') || prefs.sound;
   document.addEventListener('keydown', (ev) => { handleGlobalShortcut(ev); });
