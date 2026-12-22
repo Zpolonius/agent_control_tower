@@ -32,6 +32,22 @@
     return h('div', { class: 'errbox' }, alert, btn);
   }
 
+  // Offline-besked med Prøv igen. Går forsøget galt og vi stadig er offline, ændres state.sig ikke,
+  // så siden tegnes ikke om; her gives knappen derfor tilbage (og fokus bevares), så man kan prøve igen.
+  function offlineBox(message) {
+    const box = errorBox(message, async () => {
+      const btn = box.querySelector('button');
+      // En knap der bliver disabled, mister fokus i browseren (fokus falder til body), så det tjekkes også efter.
+      const hadFocus = !!btn && (document.activeElement === btn || !document.activeElement || document.activeElement === document.body);
+      try { await refresh(true); } catch { /* runRefresh håndterer selv fejl */ }
+      if (btn && btn.isConnected && state.offline) {
+        btn.removeAttribute('disabled');
+        if (hadFocus && (document.activeElement === btn || !document.activeElement || document.activeElement === document.body)) btn.focus();
+      }
+    });
+    return box;
+  }
+
   let panelReqSeq = 0;
   function trackPanel(panel, check) {
     const req = String(++panelReqSeq);
@@ -1139,7 +1155,7 @@
     if (!state.data) {
       main.replaceChildren(state.locked
         ? h('div', {}, h('h2', { text: 'Control Tower er låst' }), h('p', { class: 'empty', text: 'Åbn det link, der blev vist i terminalen, da du startede Control Tower. Linket indeholder en nøgle, som gælder indtil du stopper programmet. Starter du programmet igen, får du et nyt link.' }))
-        : h('p', { class: 'empty', text: state.offline ? 'Kan ikke få forbindelse til Control Tower.' : 'Indlæser…' }));
+        : state.offline ? offlineBox('Kan ikke få forbindelse til Control Tower.') : h('p', { class: 'empty', text: 'Indlæser…' }));
       return;
     }
     if (!state.repo && state.page === 'mission') { main.replaceChildren(h('h2', { text: 'Mission Control' }), h('section', { id: 'panel', class: 'panel' })); missionPanel($('panel'), null); return; }
@@ -1427,7 +1443,7 @@
     const agents = agentsIn(d.sessions);
     const shells = d.sessions.filter((s) => s.kind === 'shell');
     wrap.append(h('h2', { text: 'Overblik' }));
-    if (state.offline) wrap.append(h('p', { class: 'alert', role: 'alert', text: 'Mistede forbindelsen til Control Tower. Kører programmet stadig i terminalen?' }));
+    if (state.offline) wrap.append(offlineBox('Mistede forbindelsen til Control Tower. Kører programmet stadig i terminalen?'));
     wrap.append(nextStep(agents));
     if (agents.length) {
       wrap.append(h('h3', { text: 'Arbejdspladser' }), h('ul', { class: 'desks' }, agents.map((s) => deskCard(s, true, prevArmed))));
