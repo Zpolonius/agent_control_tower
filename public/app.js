@@ -1129,7 +1129,8 @@
       e.preventDefault();
       els[(i + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length].focus();
     });
-    document.addEventListener('click', (ev) => { if (!panel.hidden && !wrap.contains(ev.target)) setBurger(false); });
+    // Klik udenfor lukker via den fælles data-menu-lytter (menuButton); her registreres kun lukkefunktionen.
+    menuClosers.set('burger', () => setBurger(false));
   }
 
   function renderChrome() {

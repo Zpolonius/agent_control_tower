@@ -209,3 +209,8 @@ test('Rigtig brugerrejse med tastatur: åbn ☰, ↓ til Skills, Enter → Skill
     assert.ok(ae === h.doc.getElementById('main').querySelector('h2') || h.doc.getElementById('main').contains(ae), 'fokus skal være på sidens indhold');
   } finally { h.cleanup(); }
 });
+
+test('Luften under sidebarens sidste navigationsknap følger med: Mission Control, ikke Regnskab i menuen', () => {
+  assert.match(CSS, /#missionnav\s*\{\s*margin-bottom:\s*8px/);
+  assert.doesNotMatch(CSS, /#tokensnav\s*\{[^}]*margin/);
+});

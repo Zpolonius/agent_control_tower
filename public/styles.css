@@ -58,7 +58,7 @@ h1 { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; font-fam
 .navhome, .repo { width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 8px 10px; cursor: pointer; display: block; }
 .navhome { margin: 10px 0 0; font-weight: 600; }
 .navhome + .navhome { margin: 2px 0 0; }
-#tokensnav { margin-bottom: 8px; }
+#missionnav { margin-bottom: 8px; }
 .navhome:hover, .repo:hover { background: var(--panel2); }
 [aria-current="page"] { background: var(--panel2); border-color: var(--line2); box-shadow: inset 3px 0 0 var(--bring); }
 .repolist { display: grid; gap: 2px; }
